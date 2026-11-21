@@ -38,6 +38,8 @@ py::array_t<unsigned char> make_uchar2(std::size_t H, std::size_t W) {
 
 // ---------------------------------------------------------------------------
 // step_full: one full synchronous step. Overloaded for float32 / float64.
+// Python-API validation/array access stays under the GIL; the compute kernel
+// runs with the GIL released (no Python API/object access, only raw buffers).
 // ---------------------------------------------------------------------------
 
 template <typename T>
@@ -68,14 +70,23 @@ T step_full_impl(py::array_t<T> altitude, py::array_t<T> thickness,
         ri.shape[2] != (py::ssize_t)W)
         throw std::runtime_error("inside must have shape (6, H, W)");
 
-    return sciddica::kernels::step_full<T>(
-        ptr(altitude), ptr(thickness), ptr(soil_depth), ptr(kinetic_head),
-        ptr(momentum_x), ptr(momentum_y), ptr(barycentre_x), ptr(barycentre_y),
-        static_cast<unsigned char*>(ri.ptr),
-        pc, pt, rho, alpha_scale, pml, pwr,
-        adh_air, pf_air, pmt_air, per_air, ptd_air, ped_air,
-        shift_friction_air, adh_w, pf_w, pmt_w, per_w, ptd_w, ped_w,
-        shift_friction_w, rho_water, water_level, has_water_level, H, W);
+    // Resolve raw pointers / values while the GIL is held (uses pybind11 accessors).
+    T* p_alt = ptr(altitude); T* p_th = ptr(thickness); T* p_soil = ptr(soil_depth);
+    T* p_kh = ptr(kinetic_head); T* p_mx = ptr(momentum_x); T* p_my = ptr(momentum_y);
+    T* p_bx = ptr(barycentre_x); T* p_by = ptr(barycentre_y);
+    auto* p_in = static_cast<unsigned char*>(ri.ptr);
+
+    T ret;
+    {
+        py::gil_scoped_release release;
+        ret = sciddica::kernels::step_full<T>(
+            p_alt, p_th, p_soil, p_kh, p_mx, p_my, p_bx, p_by, p_in,
+            pc, pt, rho, alpha_scale, pml, pwr,
+            adh_air, pf_air, pmt_air, per_air, ptd_air, ped_air,
+            shift_friction_air, adh_w, pf_w, pmt_w, per_w, ptd_w, ped_w,
+            shift_friction_w, rho_water, water_level, has_water_level, H, W);
+    }
+    return ret;
 }
 
 #define BIND_STEP_FULL(T)                                                   \
@@ -110,8 +121,12 @@ void record_impact_impl(py::array_t<T> thickness, py::array mask,
     if (rm.ndim != 2 || rm.shape[0] != (py::ssize_t)H ||
         rm.shape[1] != (py::ssize_t)W)
         throw std::runtime_error("mask must have shape (H, W)");
-    sciddica::kernels::record_impact(static_cast<unsigned char*>(rm.ptr), ptr(thickness),
-                           n, (T)impact_threshold);
+    const T* p_th = ptr(thickness);
+    auto* p_mask = static_cast<unsigned char*>(rm.ptr);
+    {
+        py::gil_scoped_release release;
+        sciddica::kernels::record_impact(p_mask, p_th, n, (T)impact_threshold);
+    }
 }
 
 #define BIND_RECORD_IMPACT(T)                                               \
@@ -302,7 +317,13 @@ py::tuple mobilize_soil_impl(py::array_t<T> altitude, py::array_t<T> thickness,
                              py::array_t<T> momentum_x,
                              py::array_t<T> momentum_y,
                              double water_level, int has_water_level,
-                             double eps_d) {
+                             double eps_d,
+                             double adh_air, double pf_air, double pmt_air,
+                             double per_air, double ptd_air, double ped_air,
+                             double shift_friction_air,
+                             double adh_w, double pf_w, double pmt_w,
+                             double per_w, double ptd_w, double ped_w,
+                             double shift_friction_w) {
     auto r = altitude.request();
     std::size_t H = (std::size_t)r.shape[0];
     std::size_t W = (std::size_t)r.shape[1];
@@ -318,8 +339,10 @@ py::tuple mobilize_soil_impl(py::array_t<T> altitude, py::array_t<T> thickness,
     std::vector<T> adh(n), pf(n), pmt(n), per(n), ptd(n), ped(n),
         friction(n);
     sciddica::kernels::medium_arrays(sub.data(), n,
-                           0.02, 0.05, 2.0, 0.05, 0.5, 0.3, 0.05,
-                           0.02, 0.05, 2.0, 0.02, 0.7, 0.3, 0.10,
+                           adh_air, pf_air, pmt_air, per_air, ptd_air, ped_air,
+                           shift_friction_air,
+                           adh_w, pf_w, pmt_w, per_w, ptd_w, ped_w,
+                           shift_friction_w,
                            adh.data(), pf.data(), pmt.data(), per.data(),
                            ptd.data(), ped.data(), friction.data());
 
@@ -380,8 +403,10 @@ py::tuple mobilize_soil_impl(py::array_t<T> altitude, py::array_t<T> thickness,
                      ? 1
                      : 0;
     sciddica::kernels::medium_arrays(sub.data(), n,
-                           0.02, 0.05, 2.0, 0.05, 0.5, 0.3, 0.05,
-                           0.02, 0.05, 2.0, 0.02, 0.7, 0.3, 0.10,
+                           adh_air, pf_air, pmt_air, per_air, ptd_air, ped_air,
+                           shift_friction_air,
+                           adh_w, pf_w, pmt_w, per_w, ptd_w, ped_w,
+                           shift_friction_w,
                            adh.data(), pf.data(), pmt.data(), per.data(),
                            ptd.data(), ped.data(), friction.data());
 
@@ -405,6 +430,12 @@ py::tuple mobilize_soil_impl(py::array_t<T> altitude, py::array_t<T> thickness,
           py::arg("kinetic_head"), py::arg("momentum_x"),                   \
           py::arg("momentum_y"), py::arg("water_level"),                    \
           py::arg("has_water_level"), py::arg("eps"),                       \
+          py::arg("adh_air"), py::arg("pf_air"), py::arg("pmt_air"),         \
+          py::arg("per_air"), py::arg("ptd_air"), py::arg("ped_air"),        \
+          py::arg("shift_friction_air"),                                    \
+          py::arg("adh_w"), py::arg("pf_w"), py::arg("pmt_w"),               \
+          py::arg("per_w"), py::arg("ptd_w"), py::arg("ped_w"),              \
+          py::arg("shift_friction_w"),                                      \
           "Soil mobilization (mutates state; returns submerged, adh, pf,"   \
           " ptd, friction).")
 
@@ -427,4 +458,6 @@ PYBIND11_MODULE(sciddica_ss3_cpp, m) {
     BIND_SHIFTED(double);
     BIND_NEIGHBOUR_STACK(float);
     BIND_NEIGHBOUR_STACK(double);
+    BIND_MOBILIZE_SOIL(float);
+    BIND_MOBILIZE_SOIL(double);
 }

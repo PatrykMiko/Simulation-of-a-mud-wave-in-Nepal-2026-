@@ -116,6 +116,7 @@ class SciddicaSS3:
 
         self._inside = neighbour_stack(np.ones_like(a), fill_value=0.0) > 0.5
         self._inside_uc = self._inside.astype(np.uint8)
+        self._max_impact_mask = np.zeros((self.height, self.width), dtype=bool)
         # Pre-allocate reusable arrays to reduce allocations
         self._zeros_hw = np.zeros((self.height, self.width), dtype=self._dtype)
         self._zeros_6hw = np.zeros((6, self.height, self.width), dtype=self._dtype)

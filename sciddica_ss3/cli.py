@@ -94,6 +94,7 @@ def parse_args(argv: Iterable[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--use-numba", action="store_true", help="use numba kernels when available")
     parser.add_argument("--use-cpp", action="store_true", help="use C++ kernels when available")
     parser.add_argument("--trials", type=int, default=20, help="number of optuna trials")
+    parser.add_argument("--n-jobs", type=int, default=1, help="number of parallel Optuna workers")
     parser.add_argument("--data-dir", help="override converted scene directory")
     parser.add_argument("--optimize", action="store_true", help="run optuna optimization instead of simulation")
     parser.add_argument("--optimize-steps", type=int, default=None, help="steps per trial (default: run to stability)")
@@ -162,7 +163,7 @@ def main(argv: Iterable[str] | None = None) -> int:
             logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
         from .optimize import load_nepal_scene, optimize_nepal
         root = args.source or "data/nepal"
-        study = optimize_nepal(root, data_dir=args.data_dir, steps=args.optimize_steps, n_trials=args.trials, use_float32=args.use_float32, use_numba=args.use_numba, use_cpp=args.use_cpp, check_every=args.check_every)
+        study = optimize_nepal(root, data_dir=args.data_dir, steps=args.optimize_steps, n_trials=args.trials, n_jobs=args.n_jobs, use_float32=args.use_float32, use_numba=args.use_numba, use_cpp=args.use_cpp, check_every=args.check_every)
         print("best:", study.best_params, study.best_value)
         return 0
 

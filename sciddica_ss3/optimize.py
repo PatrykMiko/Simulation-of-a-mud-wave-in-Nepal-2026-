@@ -343,13 +343,14 @@ def optimize_nepal(
     data_dir: Path | str | None = None,
     steps: int | None = None,
     n_trials: int = 50,
+    n_jobs: int = 1,
     study_name: str = "sciddica_ss3_nepal",
     stable_tolerance: float | None = 1e-4,
     storage: str | None = "sqlite:///sciddica_ss3_nepal.db",
     callbacks: bool = True,
     output_dir: Path | str = "best_results",
     use_float32: bool = True,
-    use_numba: bool | None = True,
+    use_numba: bool | None = None,
     use_cpp: bool | None = None,
     check_every: int = 300,
 ) -> optuna.Study:
@@ -367,6 +368,7 @@ def optimize_nepal(
     study.optimize(
         make_objective(scene, steps, stable_tolerance, output_dir, use_float32=use_float32, use_numba=use_numba, use_cpp=use_cpp, check_every=check_every),
         n_trials=n_trials,
+        n_jobs=n_jobs,
         callbacks=callback_list,
     )
     return study
@@ -381,6 +383,7 @@ if __name__ == "__main__":
     p.add_argument("--data-dir", default=None, help="Direct path to SS3 directory")
     p.add_argument("--source", default="alos", help="Source name")
     p.add_argument("--trials", "--n-trials", dest="trials", type=int, default=20, help="Number of optuna trials")
+    p.add_argument("--n-jobs", type=int, default=1, help="Number of parallel Optuna workers")
     p.add_argument("--steps", type=int, default=None, help="Steps per trial (default: run to stability)")
     p.add_argument(
         "--use-float32",
@@ -394,7 +397,13 @@ if __name__ == "__main__":
         action=argparse.BooleanOptionalAction,
         default=True,
         help="Use numba kernels when available (default: enabled)",
-    )    
+    )
+    p.add_argument(
+        "--use-cpp",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Use C++ kernels when available (default: enabled)",
+    )
     p.add_argument("--check-every", type=int, default=300, help="Interval for early-stopping check/logging")
     p.add_argument("--study-name", default="sciddica_ss3_nepal", help="Optuna study name")
     p.add_argument("--storage", default="sqlite:///sciddica_ss3_nepal.db", help="Optuna storage URL")
@@ -408,11 +417,13 @@ if __name__ == "__main__":
         data_dir=a.data_dir,
         steps=a.steps,
         n_trials=a.trials,
+        n_jobs=a.n_jobs,
         study_name=a.study_name,
         storage=a.storage,
         output_dir=a.output_dir,
         use_float32=a.use_float32,
         use_numba=a.use_numba,
+        use_cpp=a.use_cpp,
         check_every=a.check_every,
     )
     print("best:", study.best_params, study.best_value)

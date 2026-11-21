@@ -649,7 +649,9 @@ T step_full(T* altitude, T* thickness, T* soil_depth, T* kinetic_head,
     std::fill(ws.act_all.begin(), ws.act_all.end(), 1u); auto& act_all = ws.act_all;
     const T act_thresh = min_th * T(10.0);
     for (std::size_t i = 0; i < n; ++i)
-        active_mask[i] = thickness[i] > act_thresh;
+        active_mask[i] = (thickness[i] > act_thresh)
+                       || (kinetic_head[i] > eps)
+                       || (std::hypot(momentum_x[i], momentum_y[i]) > eps);
 
     const bool any_active = any_active_region(active_mask);
     if (any_active) {
@@ -995,7 +997,7 @@ T step_full(T* altitude, T* thickness, T* soil_depth, T* kinetic_head,
     // px_retained, py_retained = _momentum_after_internal_flow(th_after1,
     // px1, py1, phase2, False)
     auto& px_retained = ws.px_retained; auto& py_retained = ws.py_retained;
-    momentum_after_internal_flow(th_after1.data(), px1.data(), py1.data(), phase2, false, px_retained.data(), py_retained.data());
+    momentum_after_internal_flow(th_after1.data(), px1.data(), py1.data(), phase2, true, px_retained.data(), py_retained.data());
 
     // turbulence scale
     for (std::size_t i = 0; i < n; ++i) {
