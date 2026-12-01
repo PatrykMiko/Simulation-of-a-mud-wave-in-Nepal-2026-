@@ -7,6 +7,40 @@ namespace py = pybind11;
 
 namespace {
 
+// Validate before obtaining raw pointers. In-place arguments must never be cast.
+void validate_array(const py::array& a, int ndim, bool writable = false, bool mask = false) {
+    if (a.ndim() != ndim || a.size() == 0)
+        throw py::value_error("array has invalid dimensions or is empty");
+    if (!(a.flags() & py::array::c_style))
+        throw py::value_error("native arrays must be C-contiguous");
+    if (a.itemsize() <= 0 || reinterpret_cast<std::uintptr_t>(a.data()) % static_cast<std::uintptr_t>(a.itemsize()) != 0)
+        throw py::value_error("native arrays must be aligned");
+    if (writable && !a.writeable())
+        throw py::value_error("output array must be writable");
+    if (mask && !a.dtype().is(py::dtype::of<bool>()) && !a.dtype().is(py::dtype::of<unsigned char>()))
+        throw py::type_error("mask must have bool or uint8 dtype");
+}
+void validate_disjoint(std::initializer_list<py::array> arrays) {
+    for (auto i = arrays.begin(); i != arrays.end(); ++i)
+        for (auto j = i + 1; j != arrays.end(); ++j) {
+            auto a = reinterpret_cast<std::uintptr_t>(i->data());
+            auto b = reinterpret_cast<std::uintptr_t>(j->data());
+            if (a < b + j->nbytes() && b < a + i->nbytes())
+                throw py::value_error("mutable arrays must not overlap other inputs");
+        }
+}
+struct ThreadLimit {
+#ifdef _OPENMP
+    int previous;
+    explicit ThreadLimit(int count) : previous(omp_get_max_threads()) {
+        if (count > 0) omp_set_num_threads(count);
+    }
+    ~ThreadLimit() { omp_set_num_threads(previous); }
+#else
+    explicit ThreadLimit(int) {}
+#endif
+};
+
 template <typename T>
 T* ptr(py::array_t<T> a) {
     return static_cast<T*>(a.request().ptr);
@@ -17,7 +51,7 @@ void check_2d(py::array_t<T> a, std::size_t H, std::size_t W) {
     auto r = a.request();
     if (r.ndim != 2 || r.shape[0] != (py::ssize_t)H ||
         r.shape[1] != (py::ssize_t)W)
-        throw std::runtime_error("array must have shape (H, W)");
+        throw py::value_error("array must have shape (H, W)");
 }
 
 template <typename T>
@@ -53,7 +87,27 @@ T step_full_impl(py::array_t<T> altitude, py::array_t<T> thickness,
                  double ptd_air, double ped_air, double shift_friction_air,
                  double adh_w, double pf_w, double pmt_w, double per_w,
                  double ptd_w, double ped_w, double shift_friction_w,
-                 double rho_water, double water_level, int has_water_level) {
+                 double rho_water, double water_level, int has_water_level, int cpp_threads) {
+    validate_array(altitude, 2, true);
+    validate_array(thickness, 2, true);
+    validate_array(soil_depth, 2, true);
+    validate_array(kinetic_head, 2, true);
+    validate_array(momentum_x, 2, true);
+    validate_array(momentum_y, 2, true);
+    validate_array(barycentre_x, 2, true);
+    validate_array(barycentre_y, 2, true);
+    validate_array(inside, 3, false, true);
+    check_2d(thickness, altitude.shape(0), altitude.shape(1));
+    check_2d(soil_depth, altitude.shape(0), altitude.shape(1));
+    check_2d(kinetic_head, altitude.shape(0), altitude.shape(1));
+    check_2d(momentum_x, altitude.shape(0), altitude.shape(1));
+    check_2d(momentum_y, altitude.shape(0), altitude.shape(1));
+    check_2d(barycentre_x, altitude.shape(0), altitude.shape(1));
+    check_2d(barycentre_y, altitude.shape(0), altitude.shape(1));
+    if (inside.shape(0) != 6 || inside.shape(1) != altitude.shape(0) || inside.shape(2) != altitude.shape(1)) throw py::value_error("neighbor shape mismatch");
+    validate_disjoint({altitude, thickness, soil_depth, kinetic_head, momentum_x, momentum_y, barycentre_x, barycentre_y, inside});
+    if (cpp_threads < 0) throw py::value_error("cpp_threads must be nonnegative");
+
     auto ra = altitude.request();
     std::size_t H = (std::size_t)ra.shape[0];
     std::size_t W = (std::size_t)ra.shape[1];
@@ -68,7 +122,7 @@ T step_full_impl(py::array_t<T> altitude, py::array_t<T> thickness,
     auto ri = inside.request();
     if (ri.ndim != 3 || ri.shape[0] != 6 || ri.shape[1] != (py::ssize_t)H ||
         ri.shape[2] != (py::ssize_t)W)
-        throw std::runtime_error("inside must have shape (6, H, W)");
+        throw py::value_error("inside must have shape (6, H, W)");
 
     // Resolve raw pointers / values while the GIL is held (uses pybind11 accessors).
     T* p_alt = ptr(altitude); T* p_th = ptr(thickness); T* p_soil = ptr(soil_depth);
@@ -79,6 +133,7 @@ T step_full_impl(py::array_t<T> altitude, py::array_t<T> thickness,
     T ret;
     {
         py::gil_scoped_release release;
+        ThreadLimit thread_limit(cpp_threads);
         ret = sciddica::kernels::step_full<T>(
             p_alt, p_th, p_soil, p_kh, p_mx, p_my, p_bx, p_by, p_in,
             pc, pt, rho, alpha_scale, pml, pwr,
@@ -91,11 +146,11 @@ T step_full_impl(py::array_t<T> altitude, py::array_t<T> thickness,
 
 #define BIND_STEP_FULL(T)                                                   \
     m.def("step_full", &step_full_impl<T>,                                  \
-          py::arg("altitude"), py::arg("thickness"),                        \
-          py::arg("soil_depth"), py::arg("kinetic_head"),                   \
-          py::arg("momentum_x"), py::arg("momentum_y"),                     \
-          py::arg("barycentre_x"), py::arg("barycentre_y"),                 \
-          py::arg("inside"), py::arg("pc"), py::arg("pt"),                  \
+          py::arg("altitude").noconvert(), py::arg("thickness").noconvert(),                        \
+          py::arg("soil_depth").noconvert(), py::arg("kinetic_head").noconvert(),                   \
+          py::arg("momentum_x").noconvert(), py::arg("momentum_y").noconvert(),                     \
+          py::arg("barycentre_x").noconvert(), py::arg("barycentre_y").noconvert(),                 \
+          py::arg("inside").noconvert(), py::arg("pc"), py::arg("pt"),                  \
           py::arg("rho"), py::arg("alpha_scale"), py::arg("pml"),           \
           py::arg("pwr"), py::arg("adh_air"), py::arg("pf_air"),            \
           py::arg("pmt_air"), py::arg("per_air"), py::arg("ptd_air"),       \
@@ -103,7 +158,7 @@ T step_full_impl(py::array_t<T> altitude, py::array_t<T> thickness,
           py::arg("adh_w"), py::arg("pf_w"), py::arg("pmt_w"),              \
           py::arg("per_w"), py::arg("ptd_w"), py::arg("ped_w"),             \
           py::arg("shift_friction_w"), py::arg("rho_water"),                \
-          py::arg("water_level"), py::arg("has_water_level"),               \
+          py::arg("water_level"), py::arg("has_water_level"), py::arg("cpp_threads") = 0,               \
           "Advance the cellular automaton one synchronous step (full grid).")
 
 // ---------------------------------------------------------------------------
@@ -113,6 +168,11 @@ T step_full_impl(py::array_t<T> altitude, py::array_t<T> thickness,
 template <typename T>
 void record_impact_impl(py::array_t<T> thickness, py::array mask,
                         double impact_threshold) {
+    validate_array(thickness, 2, false);
+    validate_array(mask, 2, true, true);
+    if (mask.shape(0) != thickness.shape(0) || mask.shape(1) != thickness.shape(1)) throw py::value_error("mask shape mismatch");
+    validate_disjoint({thickness, mask});
+
     auto r = thickness.request();
     std::size_t H = (std::size_t)r.shape[0];
     std::size_t W = (std::size_t)r.shape[1];
@@ -120,7 +180,7 @@ void record_impact_impl(py::array_t<T> thickness, py::array mask,
     auto rm = mask.request();
     if (rm.ndim != 2 || rm.shape[0] != (py::ssize_t)H ||
         rm.shape[1] != (py::ssize_t)W)
-        throw std::runtime_error("mask must have shape (H, W)");
+        throw py::value_error("mask must have shape (H, W)");
     const T* p_th = ptr(thickness);
     auto* p_mask = static_cast<unsigned char*>(rm.ptr);
     {
@@ -131,7 +191,7 @@ void record_impact_impl(py::array_t<T> thickness, py::array mask,
 
 #define BIND_RECORD_IMPACT(T)                                               \
     m.def("record_impact", &record_impact_impl<T>,                          \
-          py::arg("thickness"), py::arg("mask"), py::arg("impact_threshold"),\
+          py::arg("thickness").noconvert(), py::arg("mask").noconvert(), py::arg("impact_threshold"),\
           "Extend the maximum impact mask with currently impacted cells.")
 
 // ---------------------------------------------------------------------------
@@ -145,6 +205,21 @@ py::tuple shift_fraction_impl(
     py::array_t<T> barycentre_y, py::array_t<T> shift_friction,
     py::array submerged, py::array active, double spacing, double pt,
     double g, double g_sub, double wr, double eps) {
+    validate_array(kinetic_head, 2, false);
+    validate_array(source_surface, 2, false);
+    validate_array(barycentre_x, 2, false);
+    validate_array(barycentre_y, 2, false);
+    validate_array(shift_friction, 2, false);
+    validate_array(neighbour_surface, 3, false, false);
+    validate_array(submerged, 2, false, true);
+    check_2d(source_surface, kinetic_head.shape(0), kinetic_head.shape(1));
+    check_2d(barycentre_x, kinetic_head.shape(0), kinetic_head.shape(1));
+    check_2d(barycentre_y, kinetic_head.shape(0), kinetic_head.shape(1));
+    check_2d(shift_friction, kinetic_head.shape(0), kinetic_head.shape(1));
+    if (submerged.shape(0) != kinetic_head.shape(0) || submerged.shape(1) != kinetic_head.shape(1)) throw py::value_error("mask shape mismatch");
+    if (neighbour_surface.shape(0) != 6 || neighbour_surface.shape(1) != kinetic_head.shape(0) || neighbour_surface.shape(2) != kinetic_head.shape(1)) throw py::value_error("neighbor shape mismatch");
+    if (!active.is_none()) validate_array(active, 2, false, true);
+
     auto rk = kinetic_head.request();
     std::size_t H = (std::size_t)rk.shape[0];
     std::size_t W = (std::size_t)rk.shape[1];
@@ -153,14 +228,14 @@ py::tuple shift_fraction_impl(
     auto rs = submerged.request();
     if (rs.ndim != 2 || rs.shape[0] != (py::ssize_t)H ||
         rs.shape[1] != (py::ssize_t)W)
-        throw std::runtime_error("submerged must have shape (H, W)");
+        throw py::value_error("submerged must have shape (H, W)");
 
     std::vector<unsigned char> act(n, 1);
     if (!active.is_none()) {
         auto ra = active.request();
         if (ra.ndim != 2 || ra.shape[0] != (py::ssize_t)H ||
             ra.shape[1] != (py::ssize_t)W)
-            throw std::runtime_error("active must have shape (H, W)");
+            throw py::value_error("active must have shape (H, W)");
         const unsigned char* ap = static_cast<const unsigned char*>(ra.ptr);
         for (std::size_t i = 0; i < n; ++i)
             act[i] = ap[i] ? (unsigned char)1 : (unsigned char)0;
@@ -188,10 +263,10 @@ py::tuple shift_fraction_impl(
 
 #define BIND_SHIFT_FRACTION(T)                                              \
     m.def("shift_fraction", &shift_fraction_impl<T>,                        \
-          py::arg("kinetic_head"), py::arg("source_surface"),               \
-          py::arg("neighbour_surface"), py::arg("barycentre_x"),            \
-          py::arg("barycentre_y"), py::arg("shift_friction"),               \
-          py::arg("submerged"), py::arg("active"), py::arg("spacing"),       \
+          py::arg("kinetic_head").noconvert(), py::arg("source_surface").noconvert(),               \
+          py::arg("neighbour_surface").noconvert(), py::arg("barycentre_x").noconvert(),            \
+          py::arg("barycentre_y").noconvert(), py::arg("shift_friction").noconvert(),               \
+          py::arg("submerged").noconvert(), py::arg("active").noconvert(), py::arg("spacing"),       \
           py::arg("pt"), py::arg("g"), py::arg("g_sub"), py::arg("wr"),      \
           py::arg("eps"),                                                   \
           "Shift kernel: external fraction, travelled, heads, barycentres.")
@@ -204,10 +279,24 @@ template <typename T>
 py::array_t<T> minimization_algorithm_impl(
     py::array_t<T> movable_mass, py::array_t<T> central_unmovable_height,
     py::array_t<T> neighbour_heights, py::array allowed, double eps_d) {
+    validate_array(movable_mass, 2, false);
+    validate_array(central_unmovable_height, 2, false);
+    validate_array(neighbour_heights, 3, false, false);
+    validate_array(allowed, 3, false, true);
+    check_2d(central_unmovable_height, movable_mass.shape(0), movable_mass.shape(1));
+    if (neighbour_heights.shape(0) != 6 || neighbour_heights.shape(1) != movable_mass.shape(0) || neighbour_heights.shape(2) != movable_mass.shape(1)) throw py::value_error("neighbor shape mismatch");
+    if (allowed.shape(0) != 6 || allowed.shape(1) != movable_mass.shape(0) || allowed.shape(2) != movable_mass.shape(1)) throw py::value_error("neighbor shape mismatch");
+
     auto rm = movable_mass.request();
     std::size_t H = (std::size_t)rm.shape[0];
     std::size_t W = (std::size_t)rm.shape[1];
     std::size_t n = H * W;
+    if (!(eps_d > 0) || !std::isfinite(eps_d)) throw py::value_error("eps must be finite and positive");
+    for (std::size_t i = 0; i < n; ++i) {
+        if (!std::isfinite(ptr(movable_mass)[i]) || ptr(movable_mass)[i] < -eps_d ||
+            !std::isfinite(ptr(central_unmovable_height)[i]))
+            throw py::value_error("MA mass/centre must be finite and mass nonnegative");
+    }
     T eps = (T)eps_d;
 
     auto rc = central_unmovable_height.request();
@@ -215,13 +304,13 @@ py::array_t<T> minimization_algorithm_impl(
     auto ra = allowed.request();
     if (rc.ndim != 2 || rc.shape[0] != (py::ssize_t)H ||
         rc.shape[1] != (py::ssize_t)W)
-        throw std::runtime_error("central_unmovable_height must be (H, W)");
+        throw py::value_error("central_unmovable_height must be (H, W)");
     if (rn.ndim != 3 || rn.shape[0] != 6 || rn.shape[1] != (py::ssize_t)H ||
         rn.shape[2] != (py::ssize_t)W)
-        throw std::runtime_error("neighbour_heights must be (6, H, W)");
+        throw py::value_error("neighbour_heights must be (6, H, W)");
     if (ra.ndim != 3 || ra.shape[0] != 6 || ra.shape[1] != (py::ssize_t)H ||
         ra.shape[2] != (py::ssize_t)W)
-        throw std::runtime_error("allowed must be (6, H, W)");
+        throw py::value_error("allowed must be (6, H, W)");
 
     py::array_t<T> outflow = make6<T>(H, W);
     sciddica::kernels::minimization_algorithm(ptr(movable_mass),
@@ -234,8 +323,8 @@ py::array_t<T> minimization_algorithm_impl(
 
 #define BIND_MINIMIZATION(T)                                                \
     m.def("minimization_algorithm", &minimization_algorithm_impl<T>,        \
-          py::arg("movable_mass"), py::arg("central_unmovable_height"),     \
-          py::arg("neighbour_heights"), py::arg("allowed"),                 \
+          py::arg("movable_mass").noconvert(), py::arg("central_unmovable_height").noconvert(),     \
+          py::arg("neighbour_heights").noconvert(), py::arg("allowed").noconvert(),                 \
           py::arg("eps"),                                                   \
           "Minimization Algorithm of the Differences.")
 
@@ -249,6 +338,18 @@ py::array_t<T> momentum_elevation_correction_impl(
     py::array_t<T> momentum_y, py::array_t<T> kinetic_head,
     py::array_t<T> barycentre_x, py::array_t<T> barycentre_y,
     double spacing, double pt, double g, double alpha_scale, double eps_d) {
+    validate_array(thickness, 2, false);
+    validate_array(momentum_x, 2, false);
+    validate_array(momentum_y, 2, false);
+    validate_array(kinetic_head, 2, false);
+    validate_array(barycentre_x, 2, false);
+    validate_array(barycentre_y, 2, false);
+    check_2d(momentum_x, thickness.shape(0), thickness.shape(1));
+    check_2d(momentum_y, thickness.shape(0), thickness.shape(1));
+    check_2d(kinetic_head, thickness.shape(0), thickness.shape(1));
+    check_2d(barycentre_x, thickness.shape(0), thickness.shape(1));
+    check_2d(barycentre_y, thickness.shape(0), thickness.shape(1));
+
     auto r = thickness.request();
     std::size_t H = (std::size_t)r.shape[0];
     std::size_t W = (std::size_t)r.shape[1];
@@ -265,9 +366,9 @@ py::array_t<T> momentum_elevation_correction_impl(
 
 #define BIND_MOMENTUM(T)                                                    \
     m.def("momentum_elevation_correction", &momentum_elevation_correction_impl<T>,\
-          py::arg("thickness"), py::arg("momentum_x"), py::arg("momentum_y"),\
-          py::arg("kinetic_head"), py::arg("barycentre_x"),                 \
-          py::arg("barycentre_y"), py::arg("spacing"), py::arg("pt"),       \
+          py::arg("thickness").noconvert(), py::arg("momentum_x").noconvert(), py::arg("momentum_y").noconvert(),\
+          py::arg("kinetic_head").noconvert(), py::arg("barycentre_x").noconvert(),                 \
+          py::arg("barycentre_y").noconvert(), py::arg("spacing"), py::arg("pt"),       \
           py::arg("g"), py::arg("alpha_scale"), py::arg("eps"),             \
           "SS3 fictitious-slope elevation correction.")
 
@@ -278,6 +379,8 @@ py::array_t<T> momentum_elevation_correction_impl(
 template <typename T>
 py::array_t<T> shifted_impl(py::array_t<T> array, int dq, int dr,
                             T fill_value) {
+    validate_array(array, 2, false);
+
     auto r = array.request();
     std::size_t H = (std::size_t)r.shape[0];
     std::size_t W = (std::size_t)r.shape[1];
@@ -288,6 +391,8 @@ py::array_t<T> shifted_impl(py::array_t<T> array, int dq, int dr,
 
 template <typename T>
 py::array_t<T> neighbour_stack_impl(py::array_t<T> array, T fill_value) {
+    validate_array(array, 2, false);
+
     auto r = array.request();
     std::size_t H = (std::size_t)r.shape[0];
     std::size_t W = (std::size_t)r.shape[1];
@@ -297,13 +402,13 @@ py::array_t<T> neighbour_stack_impl(py::array_t<T> array, T fill_value) {
 }
 
 #define BIND_SHIFTED(T)                                                     \
-    m.def("shifted", &shifted_impl<T>, py::arg("array"), py::arg("dq"),      \
+    m.def("shifted", &shifted_impl<T>, py::arg("array").noconvert(), py::arg("dq"),      \
           py::arg("dr"), py::arg("fill_value"),                             \
           "Shift a 2-D array by (dq, dr) without wrapping (geometry).")
 
 #define BIND_NEIGHBOUR_STACK(T)                                             \
     m.def("neighbour_stack", &neighbour_stack_impl<T>,                      \
-          py::arg("array"), py::arg("fill_value"),                          \
+          py::arg("array").noconvert(), py::arg("fill_value"),                          \
           "Stack the six neighbours into a (6, H, W) array.")
 
 // ---------------------------------------------------------------------------
@@ -324,6 +429,19 @@ py::tuple mobilize_soil_impl(py::array_t<T> altitude, py::array_t<T> thickness,
                              double adh_w, double pf_w, double pmt_w,
                              double per_w, double ptd_w, double ped_w,
                              double shift_friction_w) {
+    validate_array(altitude, 2, true);
+    validate_array(thickness, 2, true);
+    validate_array(soil_depth, 2, true);
+    validate_array(kinetic_head, 2, true);
+    validate_array(momentum_x, 2, true);
+    validate_array(momentum_y, 2, true);
+    check_2d(thickness, altitude.shape(0), altitude.shape(1));
+    check_2d(soil_depth, altitude.shape(0), altitude.shape(1));
+    check_2d(kinetic_head, altitude.shape(0), altitude.shape(1));
+    check_2d(momentum_x, altitude.shape(0), altitude.shape(1));
+    check_2d(momentum_y, altitude.shape(0), altitude.shape(1));
+    validate_disjoint({altitude, thickness, soil_depth, kinetic_head, momentum_x, momentum_y});
+
     auto r = altitude.request();
     std::size_t H = (std::size_t)r.shape[0];
     std::size_t W = (std::size_t)r.shape[1];
@@ -426,9 +544,9 @@ py::tuple mobilize_soil_impl(py::array_t<T> altitude, py::array_t<T> thickness,
 
 #define BIND_MOBILIZE_SOIL(T)                                               \
     m.def("mobilize_soil", &mobilize_soil_impl<T>,                          \
-          py::arg("altitude"), py::arg("thickness"), py::arg("soil_depth"),  \
-          py::arg("kinetic_head"), py::arg("momentum_x"),                   \
-          py::arg("momentum_y"), py::arg("water_level"),                    \
+          py::arg("altitude").noconvert(), py::arg("thickness").noconvert(), py::arg("soil_depth").noconvert(),  \
+          py::arg("kinetic_head").noconvert(), py::arg("momentum_x").noconvert(),                   \
+          py::arg("momentum_y").noconvert(), py::arg("water_level"),                    \
           py::arg("has_water_level"), py::arg("eps"),                       \
           py::arg("adh_air"), py::arg("pf_air"), py::arg("pmt_air"),         \
           py::arg("per_air"), py::arg("ptd_air"), py::arg("ped_air"),        \
@@ -442,7 +560,7 @@ py::tuple mobilize_soil_impl(py::array_t<T> altitude, py::array_t<T> thickness,
 PYBIND11_MODULE(sciddica_ss3_cpp, m) {
     m.doc() = "SCIDDICA-SS3 C++ kernels";
     m.attr("__version__") = "0.2.0";
-    m.attr("ABI_VERSION") = 2;
+    m.attr("ABI_VERSION") = 4;
 
     BIND_STEP_FULL(float);
     BIND_STEP_FULL(double);

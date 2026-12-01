@@ -1,11 +1,16 @@
 [build-system]
-requires = ["setuptools>=61.0"]
-build-backend = "setuptools.build_meta"
+requires = [
+    "scikit-build-core>=0.10",
+    "pybind11>=2.11",
+    "cmake>=3.18",
+    "ninja>=1.11; platform_system != 'Windows'",
+]
+build-backend = "scikit_build_core.build"
 
 [project]
 name = "simulation-of-a-mud-wave-in-nepal-2026"
 version = "0.1.0"
-requires-python = ">=3.14"
+requires-python = ">=3.13"
 dependencies = [
     "numpy>=1.26",
     "matplotlib>=3.8",
@@ -15,20 +20,33 @@ dependencies = [
     "tqdm>=4.66",
     "numba>=0.68.0",
     "optuna>=5.0.0",
+    "cmake>=4.4.5",
     "pybind11>=3.1.0",
-    "cmake>=4.4.4",
-    "scikit-build-core>=1.1.2",
 ]
 
 [project.scripts]
 mud = "sciddica_ss3.cli:main"
 sciddica-ss3 = "sciddica_ss3.cli:main"
 
-[tool.setuptools.packages.find]
-where = ["."]
-include = ["sciddica_ss3*", "ravaflow_tools*"]
+[tool.scikit-build]
+cmake.version = ">=3.18"
+cmake.build-type = "Release"
+wheel.packages = ["sciddica_ss3", "ravaflow_tools"]
+wheel.install-dir = "."
+sdist.include = ["CMakeLists.txt", "cpp/**", "sciddica_ss3/**", "ravaflow_tools/**", "README.md", "pyproject.toml"]
+sdist.exclude = ["data/**", ".kilo/**", ".venv/**", "**/__pycache__/**", "**/*.pyc"]
+
+[tool.scikit-build.cmake.define]
+SCIDDICA_BUILD_CUDA = "AUTO"
 
 [dependency-groups]
 dev = [
     "pytest>=9.1.1",
 ]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "cuda: requires CUDA toolkit, built sciddica_ss3_cuda extension, and an NVIDIA GPU",
+]
+addopts = "-m 'not cuda'"

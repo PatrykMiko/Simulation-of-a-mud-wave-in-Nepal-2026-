@@ -51,9 +51,9 @@ template <typename T>
 void shifted(const T* src, T* dst, std::size_t H, std::size_t W, int dq,
              int dr, T fill) {
     std::fill(dst, dst + H * W, fill);
-    const long long r0 = std::max<long long>(0, -dr);
+    const long long r0 = std::max<long long>(0, -static_cast<long long>(dr));
     const long long r1 = std::min<long long>((long long)H, (long long)H - dr);
-    const long long q0 = std::max<long long>(0, -dq);
+    const long long q0 = std::max<long long>(0, -static_cast<long long>(dq));
     const long long q1 = std::min<long long>((long long)W, (long long)W - dq);
     if (r0 < r1 && q0 < q1) {
         for (long long r = r0; r < r1; ++r) {
@@ -88,6 +88,9 @@ void minimization_algorithm(const T* mass, const T* centre,
                             T eps) {
     const std::size_t n = H * W;
     const T inf = std::numeric_limits<T>::infinity();
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) if(n >= OMP_GATE)
+#endif
     for (std::size_t i = 0; i < n; ++i) {
         const T m = mass[i];
         const T c = centre[i];
@@ -105,7 +108,7 @@ void minimization_algorithm(const T* mass, const T* centre,
             any_active = any_active || act[d];
             const T nb = neighbours[idx3(d, 0, 0, H, W) + i];
             lv[d + 1] = act[d] ? nb : inf;
-            fin[d + 1] = act[d];
+            fin[d + 1] = act[d] && std::isfinite(nb);
             lv_orig[d + 1] = lv[d + 1];
         }
 
@@ -373,6 +376,7 @@ void shift_kernel(const T* kh_in, const T* src, const T* nb, const T* bx,
                 gacc * (std::sin(theta) - (double)fc[i] * std::cos(theta));
 
             double sp = 0.0, sh = 0.0, new_speed = 0.0;
+            double moving_time = dt;
             if (is_sub && wr > eps) {
                 const double decay = std::exp(-wr * dt);
                 sp = speed0 * decay + (acc / wr) * (1.0 - decay);
@@ -386,6 +390,7 @@ void shift_kernel(const T* kh_in, const T* src, const T* nb, const T* bx,
                     ratio = 1.0;
                 const double ts = -std::log(ratio) / wr;
                 if (acc < 0.0 && speed0 >= 0.0 && ts < dt) {
+                    moving_time = ts;
                     const double sd = std::exp(-wr * ts);
                     sh = (speed0 * (1.0 - sd) / wr) +
                          (acc / wr) * (ts - (1.0 - sd) / wr);
@@ -421,6 +426,26 @@ void shift_kernel(const T* kh_in, const T* src, const T* nb, const T* bx,
             double shift = raw < remaining ? raw : remaining;
             if (!can_move)
                 shift = 0.0;
+
+            // Clip integration time with travel: no acceleration over discarded
+            // displacement. Mirrors the Python/Numba shift kernel.
+            if (can_move && raw > remaining) {
+                if (is_sub && wr > eps) {
+                    double lo = 0.0, hi = moving_time;
+                    for (int iteration = 0; iteration < 48; ++iteration) {
+                        const double mid = 0.5 * (lo + hi);
+                        const double decay = std::exp(-wr * mid);
+                        const double distance = speed0 * (1.0 - decay) / wr
+                            + (acc / wr) * (mid - (1.0 - decay) / wr);
+                        if (distance < shift) lo = mid;
+                        else hi = mid;
+                    }
+                    const double decay = std::exp(-wr * (0.5 * (lo + hi)));
+                    new_speed = std::max(speed0 * decay + (acc / wr) * (1.0 - decay), 0.0);
+                } else {
+                    new_speed = std::sqrt(std::max(speed0 * speed0 + 2.0 * acc * shift, 0.0));
+                }
+            }
 
             double zc = apothem - pb - shift;
             double frac, cc, ic;
@@ -504,7 +529,7 @@ struct StepWorkspace {
     std::vector<T> residual_mass_after1, movable_mass2, central_unmovable2, requested2;
     std::vector<T> retained, retained_head, px_retained, py_retained;
     std::vector<T> incoming_mass, incoming_head_mass, incoming_px, incoming_py, incoming_bx_mass, incoming_by_mass;
-    std::vector<T> mass_buf, head_buf, r1_kh1_buf, r2_kh2_buf, mass_k_arr;
+    std::vector<T> mass_buf, head_buf, r1_kh1_buf, r2_kh2_buf;
     std::vector<T> new_thickness, new_head_vals, new_px, new_py;
     std::vector<T> bx2, by2, retained_barycentre_mass, new_bx, new_by;
     std::vector<T> correction, phase1_neighbour_heights, energy_proxy_res;
@@ -517,22 +542,29 @@ struct StepWorkspace {
         if (H==h && W==w && n==h*w) return;
         H=h; W=w; n=h*w;
         std::size_t n6 = 6*n;
-        sub.assign(n,0); sub_nb.assign(n6,0); active_region.assign(n,0); active_mask.assign(n,0); act_all.assign(n,1); allowed1.assign(n6,0); allowed2.assign(n6,0);
-        adh.assign(n,T(0)); pf.assign(n,T(0)); pmt.assign(n,T(0)); per.assign(n,T(0)); ptd.assign(n,T(0)); ped.assign(n,T(0)); friction.assign(n,T(0));
-        plane_u8.assign(n,0); planes_u8.assign(n6,0);
-        above_threshold.assign(n,T(0)); erosion.assign(n,T(0)); head_after_erosion_loss.assign(n,T(0)); dilution.assign(n,T(0)); new_head_mob.assign(n,T(0)); mass_ratio.assign(n,T(0)); velocity_scale.assign(n,T(0)); momentum_scale.assign(n,T(0));
-        a_nb.assign(n6,T(0)); th_nb.assign(n6,T(0)); bed_surface.assign(n,T(0)); neighbour_bed_surface.assign(n6,T(0));
-        movable_mass.assign(n,T(0)); central_unmovable.assign(n,T(0)); requested1.assign(n6,T(0)); th_after1.assign(n,T(0));
-        stationary_buf.assign(n,T(0)); sum_x_buf.assign(n,T(0)); sum_y_buf.assign(n,T(0)); bx1.assign(n,T(0)); by1.assign(n,T(0)); head1.assign(n,T(0)); px1.assign(n,T(0)); py1.assign(n,T(0));
-        phase1_inflow.assign(n,T(0)); plane_buf.assign(n,T(0)); surface_after1.assign(n,T(0)); neighbour_surface_after1.assign(n6,T(0));
-        residual_mass_after1.assign(n,T(0)); movable_mass2.assign(n,T(0)); central_unmovable2.assign(n,T(0)); requested2.assign(n6,T(0));
-        retained.assign(n,T(0)); retained_head.assign(n,T(0)); px_retained.assign(n,T(0)); py_retained.assign(n,T(0));
-        incoming_mass.assign(n,T(0)); incoming_head_mass.assign(n,T(0)); incoming_px.assign(n,T(0)); incoming_py.assign(n,T(0)); incoming_bx_mass.assign(n,T(0)); incoming_by_mass.assign(n,T(0));
-        mass_buf.assign(n,T(0)); head_buf.assign(n,T(0)); r1_kh1_buf.assign(n,T(0)); r2_kh2_buf.assign(n,T(0)); mass_k_arr.assign(n,T(0));
-        new_thickness.assign(n,T(0)); new_head_vals.assign(n,T(0)); new_px.assign(n,T(0)); new_py.assign(n,T(0));
-        bx2.assign(n,T(0)); by2.assign(n,T(0)); retained_barycentre_mass.assign(n,T(0)); new_bx.assign(n,T(0)); new_by.assign(n,T(0));
-        correction.assign(n6,T(0)); phase1_neighbour_heights.assign(n6,T(0)); energy_proxy_res.assign(n,T(0));
-        auto resize_p = [&](Pbuf& p){ p.requested.assign(n6,T(0)); p.external.assign(n6,T(0)); p.received.assign(n6,T(0)); p.kinetic_head.assign(n6,T(0)); p.shifted_kinetic_head.assign(n6,T(0)); p.fraction.assign(n6,T(0)); p.travelled.assign(n6,T(0)); p.internal.assign(n6,T(0)); p.internal_barycentre_x.assign(n6,T(0)); p.internal_barycentre_y.assign(n6,T(0)); p.external_barycentre_x.assign(n6,T(0)); p.external_barycentre_y.assign(n6,T(0)); };
+        auto resize = [](auto& buffer, std::size_t size) {
+            // Bounded growth avoids both per-window allocations and doubling
+            // hundreds of planes in every simultaneous calibration worker.
+            constexpr std::size_t block = 4096;
+            if (size > buffer.capacity()) buffer.reserve(((size + block - 1) / block) * block);
+            buffer.resize(size);
+        };
+        resize(sub, n); resize(sub_nb, n6); resize(active_region, n); resize(active_mask, n); resize(act_all, n); resize(allowed1, n6); resize(allowed2, n6);
+        resize(adh, n); resize(pf, n); resize(pmt, n); resize(per, n); resize(ptd, n); resize(ped, n); resize(friction, n);
+        resize(plane_u8, n); resize(planes_u8, n6);
+        resize(above_threshold, n); resize(erosion, n); resize(head_after_erosion_loss, n); resize(dilution, n); resize(new_head_mob, n); resize(mass_ratio, n); resize(velocity_scale, n); resize(momentum_scale, n);
+        resize(a_nb, n6); resize(th_nb, n6); resize(bed_surface, n); resize(neighbour_bed_surface, n6);
+        resize(movable_mass, n); resize(central_unmovable, n); resize(requested1, n6); resize(th_after1, n);
+        resize(stationary_buf, n); resize(sum_x_buf, n); resize(sum_y_buf, n); resize(bx1, n); resize(by1, n); resize(head1, n); resize(px1, n); resize(py1, n);
+        resize(phase1_inflow, n); resize(plane_buf, n); resize(surface_after1, n); resize(neighbour_surface_after1, n6);
+        resize(residual_mass_after1, n); resize(movable_mass2, n); resize(central_unmovable2, n); resize(requested2, n6);
+        resize(retained, n); resize(retained_head, n); resize(px_retained, n); resize(py_retained, n);
+        resize(incoming_mass, n); resize(incoming_head_mass, n); resize(incoming_px, n); resize(incoming_py, n); resize(incoming_bx_mass, n); resize(incoming_by_mass, n);
+        resize(mass_buf, n); resize(head_buf, n); resize(r1_kh1_buf, n); resize(r2_kh2_buf, n);
+        resize(new_thickness, n); resize(new_head_vals, n); resize(new_px, n); resize(new_py, n);
+        resize(bx2, n); resize(by2, n); resize(retained_barycentre_mass, n); resize(new_bx, n); resize(new_by, n);
+        resize(correction, n6); resize(phase1_neighbour_heights, n6); resize(energy_proxy_res, n);
+        auto resize_p = [&](Pbuf& p){ resize(p.requested, n6); resize(p.external, n6); resize(p.received, n6); resize(p.kinetic_head, n6); resize(p.shifted_kinetic_head, n6); resize(p.fraction, n6); resize(p.travelled, n6); resize(p.internal, n6); resize(p.internal_barycentre_x, n6); resize(p.internal_barycentre_y, n6); resize(p.external_barycentre_x, n6); resize(p.external_barycentre_y, n6); };
         resize_p(ph1); resize_p(ph2);
     }
 };
@@ -541,8 +573,8 @@ template <typename T> inline StepWorkspace<T>& get_ws() { thread_local StepWorks
 
 // ---------------------------------------------------------------------------
 // step_full: one complete synchronous cellular-automaton step.
-// Mirrors SciddicaSS3._step_full exactly (windowing stays on the Python side).
-// Returns the mass-lost increment [m]; Python updates time/steps/mass_lost.
+// Implements SciddicaSS3._step_full equations; windowing stays in Python.
+// Returns the mass-lost increment [m^3]; Python updates time/steps/mass_lost.
 // ---------------------------------------------------------------------------
 
 template <typename T>
@@ -561,7 +593,7 @@ T step_full(T* altitude, T* thickness, T* soil_depth, T* kinetic_head,
     auto& ws = get_ws<T>();
     ws.resize_if_needed(H,W);
     const std::size_t n = H * W;
-    const T eps = (T)EPS;
+    const T eps = sizeof(T) == sizeof(float) ? T(1e-12) : T(EPS);
     const T min_th = (T)MIN_THICKNESS;
     const double g = GRAVITY;
     const double spacing = SQRT3 * pc;
@@ -649,9 +681,7 @@ T step_full(T* altitude, T* thickness, T* soil_depth, T* kinetic_head,
     std::fill(ws.act_all.begin(), ws.act_all.end(), 1u); auto& act_all = ws.act_all;
     const T act_thresh = min_th * T(10.0);
     for (std::size_t i = 0; i < n; ++i)
-        active_mask[i] = (thickness[i] > act_thresh)
-                       || (kinetic_head[i] > eps)
-                       || (std::hypot(momentum_x[i], momentum_y[i]) > eps);
+        active_mask[i] = (thickness[i] > act_thresh);
 
     const bool any_active = any_active_region(active_mask);
     if (any_active) {
@@ -707,7 +737,7 @@ T step_full(T* altitude, T* thickness, T* soil_depth, T* kinetic_head,
         shift_kernel(kinetic_head_src, source_surface, neighbour_surface,
                         barycentre_x_src, barycentre_y_src, friction.data(),
                         sub.data(), act_mask, spacing, pt, g, g_sub, pwr,
-                        DIRECTION_X, DIRECTION_Y, (double)eps,
+                        DIRECTION_X, DIRECTION_Y, EPS,
                         ph.fraction.data(), ph.travelled.data(),
                         ph.shifted_kinetic_head.data(),
                         ph.internal_barycentre_x.data(),
@@ -741,7 +771,7 @@ T step_full(T* altitude, T* thickness, T* soil_depth, T* kinetic_head,
     momentum_elevation_correction(thickness, momentum_x, momentum_y,
                                      kinetic_head, barycentre_x, barycentre_y,
                                      correction.data(), H, W, spacing, pt, g,
-                                     alpha, (double)eps);
+                                     alpha, EPS);
 
     auto& phase1_neighbour_heights = ws.phase1_neighbour_heights;
     for (int d = 0; d < 6; ++d)
@@ -776,7 +806,7 @@ T step_full(T* altitude, T* thickness, T* soil_depth, T* kinetic_head,
     auto& requested1 = ws.requested1;
     minimization_algorithm(movable_mass.data(), central_unmovable.data(),
                               phase1_neighbour_heights.data(),
-                              allowed1.data(), requested1.data(), H, W, eps);
+                              allowed1.data(), requested1.data(), H, W, T(EPS));
 
     auto& phase1 = ws.ph1;
     make_phase(requested1, kinetic_head, bed_surface.data(),
@@ -827,8 +857,8 @@ T step_full(T* altitude, T* thickness, T* soil_depth, T* kinetic_head,
             T remaining = mass_before[i] - sum_ext;
             if (remaining < T(0))
                 remaining = T(0);
-            bx_out[i] = (remaining > eps) ? (sum_x[i] / remaining) : bx_src[i];
-            by_out[i] = (remaining > eps) ? (sum_y[i] / remaining) : by_src[i];
+            bx_out[i] = (remaining > T(EPS)) ? (sum_x[i] / remaining) : bx_src[i];
+            by_out[i] = (remaining > T(EPS)) ? (sum_y[i] / remaining) : by_src[i];
         }
     };
 
@@ -972,7 +1002,7 @@ T step_full(T* altitude, T* thickness, T* soil_depth, T* kinetic_head,
     auto& requested2 = ws.requested2;
     minimization_algorithm(movable_mass2.data(), central_unmovable2.data(),
                               neighbour_surface_after1.data(), allowed2.data(),
-                              requested2.data(), H, W, eps);
+                              requested2.data(), H, W, T(EPS));
 
     auto& phase2 = ws.ph2;
     make_phase(requested2, head1.data(), surface_after1.data(),
@@ -997,7 +1027,7 @@ T step_full(T* altitude, T* thickness, T* soil_depth, T* kinetic_head,
     // px_retained, py_retained = _momentum_after_internal_flow(th_after1,
     // px1, py1, phase2, False)
     auto& px_retained = ws.px_retained; auto& py_retained = ws.py_retained;
-    momentum_after_internal_flow(th_after1.data(), px1.data(), py1.data(), phase2, true, px_retained.data(), py_retained.data());
+    momentum_after_internal_flow(th_after1.data(), px1.data(), py1.data(), phase2, false, px_retained.data(), py_retained.data());
 
     // turbulence scale
     for (std::size_t i = 0; i < n; ++i) {
@@ -1009,8 +1039,8 @@ T step_full(T* altitude, T* thickness, T* soil_depth, T* kinetic_head,
     }
 
     // ---- _inflows(phase1, phase2) ----
-    auto& incoming_mass = ws.incoming_mass; auto& incoming_head_mass = ws.incoming_head_mass; auto& incoming_px = ws.incoming_px; auto& incoming_py = ws.incoming_py; auto& incoming_bx_mass = ws.incoming_bx_mass; auto& incoming_by_mass = ws.incoming_by_mass; std::fill(incoming_mass.begin(),incoming_mass.end(),0); std::fill(incoming_head_mass.begin(),incoming_head_mass.end(),0); std::fill(incoming_px.begin(),incoming_px.end(),0); std::fill(incoming_py.begin(),incoming_py.end(),0); std::fill(incoming_bx_mass.begin(),incoming_bx_mass.end(),0); std::fill(incoming_by_mass.begin(),incoming_by_mass.end(),0);
-    auto& mass_buf = ws.mass_buf; auto& head_buf = ws.head_buf; auto& r1_kh1_buf = ws.r1_kh1_buf; auto& r2_kh2_buf = ws.r2_kh2_buf; auto& mass_k_arr = ws.mass_k_arr;
+    auto& incoming_mass = ws.incoming_mass; auto& incoming_head_mass = ws.incoming_head_mass; auto& incoming_px = ws.incoming_px; auto& incoming_py = ws.incoming_py; auto& incoming_bx_mass = ws.incoming_bx_mass; auto& incoming_by_mass = ws.incoming_by_mass;
+
 
     // Recompute inflows cleanly (direction-by-direction, accumulating).
     std::fill(incoming_mass.begin(), incoming_mass.end(), T(0));
@@ -1035,51 +1065,40 @@ T step_full(T* altitude, T* thickness, T* soil_depth, T* kinetic_head,
         const T* eby2 = phase2.external_barycentre_y.data() +
                         idx3(d, 0, 0, 1, n);
 
-        // mass1 = shifted(r1), mass2 = shifted(r2)
-        shifted(r1, mass_buf.data(), H, W, ndq, ndr, T(0));
-        shifted(r2, head_buf.data(), H, W, ndq, ndr, T(0));
-
-        // Save mass_k for all cells before overwriting buffers
-        for (std::size_t i = 0; i < n; ++i) {
-            mass_k_arr[i] = mass_buf[i] + head_buf[i];
-            incoming_mass[i] = incoming_mass[i] + mass_k_arr[i];
-        }
-
-        // r1*kh1 and r2*kh2 products (separate buffers)
+        // Preserve the reference's rounded source products before gathering.
+        // Fusing these expressions into accumulation changes float32 trajectories.
+        auto& mass_buf = ws.mass_buf; auto& head_buf = ws.head_buf;
+        auto& r1_kh1_buf = ws.r1_kh1_buf; auto& r2_kh2_buf = ws.r2_kh2_buf;
         for (std::size_t j = 0; j < n; ++j) {
             r1_kh1_buf[j] = r1[j] * kh1[j];
             r2_kh2_buf[j] = r2[j] * kh2[j];
         }
-
-        // Shift r*kh products
-        shifted(r1_kh1_buf.data(), plane_buf.data(), H, W, ndq, ndr, T(0));
-        shifted(r2_kh2_buf.data(), mass_buf.data(), H, W, ndq, ndr, T(0));
-        for (std::size_t i = 0; i < n; ++i) {
-            T head_mass_k = plane_buf[i] + mass_buf[i];
-            incoming_head_mass[i] = incoming_head_mass[i] + head_mass_k;
-
-            T mean_head =
-                (mass_k_arr[i] > eps) ? (head_mass_k / mass_k_arr[i]) : T(0);
-            double speed_k = std::sqrt(2.0 * g * (double)mean_head);
-            double momentum_k =
-                (double)rho * cell_area * (double)mass_k_arr[i] * speed_k;
-            incoming_px[i] =
-                incoming_px[i] + (T)(momentum_k * DIRECTION_X[d]);
-            incoming_py[i] =
-                incoming_py[i] + (T)(momentum_k * DIRECTION_Y[d]);
-        }
-
-        // source_bx_mass = r1*ebx1[d] + r2*ebx2[d] ; shifted
         for (std::size_t j = 0; j < n; ++j) {
             mass_buf[j] = r1[j] * ebx1[j] + r2[j] * ebx2[j];
             head_buf[j] = r1[j] * eby1[j] + r2[j] * eby2[j];
         }
-        shifted(mass_buf.data(), plane_buf.data(), H, W, ndq, ndr, T(0));
-        for (std::size_t i = 0; i < n; ++i)
-            incoming_bx_mass[i] = incoming_bx_mass[i] + plane_buf[i];
-        shifted(head_buf.data(), plane_buf.data(), H, W, ndq, ndr, T(0));
-        for (std::size_t i = 0; i < n; ++i)
-            incoming_by_mass[i] = incoming_by_mass[i] + plane_buf[i];
+        // Gather directly from the source cell, retaining direction order.
+        for (std::size_t r = 0; r < H; ++r) {
+            const auto sr = static_cast<long long>(r) + ndr;
+            if (sr < 0 || sr >= static_cast<long long>(H)) continue;
+            for (std::size_t q = 0; q < W; ++q) {
+                const auto sq = static_cast<long long>(q) + ndq;
+                if (sq < 0 || sq >= static_cast<long long>(W)) continue;
+                const auto i = r * W + q;
+                const auto j = static_cast<std::size_t>(sr) * W + static_cast<std::size_t>(sq);
+                const T mass = r1[j] + r2[j];
+                const T head_mass = r1_kh1_buf[j] + r2_kh2_buf[j];
+                incoming_mass[i] += mass;
+                incoming_head_mass[i] += head_mass;
+                const T mean_head = mass > eps ? head_mass / mass : T(0);
+                const double speed = std::sqrt(2.0 * g * static_cast<double>(mean_head));
+                const double momentum = rho * cell_area * static_cast<double>(mass) * speed;
+                incoming_px[i] += T(momentum * DIRECTION_X[d]);
+                incoming_py[i] += T(momentum * DIRECTION_Y[d]);
+                incoming_bx_mass[i] += mass_buf[j];
+                incoming_by_mass[i] += head_buf[j];
+            }
+        }
     }
 
     // new_thickness = retained + incoming_mass

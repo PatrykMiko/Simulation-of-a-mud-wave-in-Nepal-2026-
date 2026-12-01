@@ -91,15 +91,25 @@ def parse_args(argv: Iterable[str] | None = None) -> argparse.Namespace:
         help="debris thickness above which a cell counts as impacted (default: 0.05)",
     )
     parser.add_argument("--use-float32", action="store_true", help="use float32 compute dtype")
-    parser.add_argument("--use-numba", action="store_true", help="use numba kernels when available")
-    parser.add_argument("--use-cpp", action="store_true", help="use C++ kernels when available")
-    parser.add_argument("--trials", type=int, default=20, help="number of optuna trials")
+    parser.add_argument("--use-numba", action="store_true", default=None, help="require Numba shift kernels")
+    parser.add_argument("--cpp-threads", "--n-cores", dest="cpp_threads", type=int, default=None, help="Native threads per trial (calibration default: 1)")
+    parser.add_argument("--use-cpp", action="store_true", default=None, help="require the C++ backend")
+    parser.add_argument("--trials", type=int, default=200, help="number of additional optuna trials")
     parser.add_argument("--n-jobs", type=int, default=1, help="number of parallel Optuna workers")
     parser.add_argument("--data-dir", help="override converted scene directory")
     parser.add_argument("--optimize", action="store_true", help="run optuna optimization instead of simulation")
+    parser.add_argument("--study-name", default="sciddica_ss3_nepal_peak_v3", help="Optuna study name")
+    parser.add_argument("--storage", default="journal://sciddica_ss3_nepal_peak_v3.journal", help="Optuna storage URL")
+    parser.add_argument("--output-dir", default="best_results_peak_v3", help="Calibration comparison maps")
     parser.add_argument("--optimize-steps", type=int, default=None, help="steps per trial (default: run to stability)")
-    parser.add_argument("--check-every", type=int, default=100, help="interval (steps) for early-stopping check and logging (default: 100)")
+    parser.add_argument("--optimize-max-steps", type=int, default=50000, help="hard step cap per trial (default: 50000)")
+    parser.add_argument("--check-every", type=int, default=300, help="interval (steps) for early-stopping check and logging (default: 300)")
 
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--startup-trials", type=int, default=40)
+    parser.add_argument("--stable-tolerance", type=float, default=1e-4)
+    parser.add_argument("--stable-window", type=int, default=5)
+    parser.add_argument("--no-early-stop", action="store_true")
     return parser.parse_args(argv)
 
 
@@ -125,11 +135,26 @@ def main(argv: Iterable[str] | None = None) -> int:
     if args.release_scale is not None and args.release_volume is not None:
         raise SystemExit("use --release-scale or --release-volume, not both")
 
+    if args.optimize:
+        import logging
+        if not logging.getLogger().handlers:
+            logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+        from .optimize import optimize_nepal
+        root = args.source or "data/nepal"
+        study = optimize_nepal(root, study_name=args.study_name, storage=args.storage, output_dir=args.output_dir, data_dir=args.data_dir, steps=args.optimize_steps, max_steps=args.optimize_max_steps, n_trials=args.trials, n_jobs=args.n_jobs, use_float32=args.use_float32, use_numba=args.use_numba, use_cpp=args.use_cpp, cpp_threads=args.cpp_threads, check_every=args.check_every, stable_tolerance=None if args.no_early_stop else args.stable_tolerance, stable_window=args.stable_window, seed=args.seed, startup_trials=args.startup_trials)
+        completed = [t for t in study.trials if t.state.name == "COMPLETE"]
+        if completed:
+            print("best:", study.best_params, study.best_value)
+        else:
+            print("No trials completed successfully")
+        return 0
+
     if args.headless or args.save or args.summary or args.mask_out:
         import matplotlib
 
         matplotlib.use("Agg")
 
+    keep_surface = args.source is None
     if args.source:
         p = Path(args.source)
         if p.is_dir():
@@ -147,25 +172,17 @@ def main(argv: Iterable[str] | None = None) -> int:
             data["thickness"],
             data["soil_depth"],
             params,
+            domain=data["domain"] if "domain" in data else None,
+            outlet=data["outlet"] if "outlet" in data else None,
             water_level=meta.get("water_level"),
             use_float32=args.use_float32,
             use_numba=args.use_numba,
-            use_cpp=args.use_cpp,
+            use_cpp=args.use_cpp, cpp_threads=args.cpp_threads,
         )
         x, y = cell_centres(model.height, model.width, side)
     else:
         params = ModelParameters(alpha_scale=args.alpha_scale)
-        model, x, y = make_albano_like(args.n, params=params, use_float32=args.use_float32, use_numba=args.use_numba, use_cpp=args.use_cpp)
-
-    if args.optimize:
-        import logging
-        if not logging.getLogger().handlers:
-            logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-        from .optimize import load_nepal_scene, optimize_nepal
-        root = args.source or "data/nepal"
-        study = optimize_nepal(root, data_dir=args.data_dir, steps=args.optimize_steps, n_trials=args.trials, n_jobs=args.n_jobs, use_float32=args.use_float32, use_numba=args.use_numba, use_cpp=args.use_cpp, check_every=args.check_every)
-        print("best:", study.best_params, study.best_value)
-        return 0
+        model, x, y = make_albano_like(args.n, params=params, use_float32=args.use_float32, use_numba=args.use_numba, use_cpp=args.use_cpp, cpp_threads=args.cpp_threads)
 
     if args.release_scale is not None:
         factor = model.scale_release(factor=args.release_scale, keep_surface=keep_surface)

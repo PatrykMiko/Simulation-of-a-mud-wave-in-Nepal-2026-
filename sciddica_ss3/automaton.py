@@ -37,11 +37,24 @@ class SciddicaSS3:
         use_float32: bool = False,
         use_numba: bool | None = None,
         use_cpp: bool | None = None,
+        cpp_threads: int | None = None,
+        *,
+        domain: np.ndarray | None = None,
+        outlet: np.ndarray | None = None,
     ) -> None:
         self.params = params or ModelParameters()
         self.use_float32 = bool(use_float32)
         self.use_numba = resolve_numba_flag(use_numba)
         self.use_cpp = resolve_cpp_flag(use_cpp)
+        if cpp_threads is not None and (isinstance(cpp_threads, bool) or not isinstance(cpp_threads, int) or cpp_threads < 1):
+            raise ValueError("cpp_threads must be a positive integer or None")
+        self.cpp_threads = cpp_threads
+        if self.use_cpp and _cpp_step_full is None:
+            raise ImportError("C++ extension is incompatible; rebuild sciddica_ss3_cpp")
+        if self.use_numba and not self.use_cpp:
+            from .shift import njit
+            if njit is None:
+                raise ImportError("Numba was requested but is unavailable")
         self._dtype = np.float32 if self.use_float32 else float
         self._eps = compute_eps(self._dtype)
 
@@ -114,14 +127,22 @@ class SciddicaSS3:
         self.mass_lost = 0.0
         self.steps_completed = 0
 
-        self._inside = neighbour_stack(np.ones_like(a), fill_value=0.0) > 0.5
+        terrain = np.ones(a.shape, dtype=bool) if domain is None else np.asarray(domain, dtype=bool)
+        exits = np.zeros(a.shape, dtype=bool) if outlet is None else np.asarray(outlet, dtype=bool)
+        if terrain.shape != a.shape or exits.shape != a.shape:
+            raise ValueError("domain and outlet must match the state shape")
+        if np.any(terrain & exits):
+            raise ValueError("domain and outlet must be disjoint")
+        if np.any((th > 0) & ~terrain) or np.any((soil > 0) & ~terrain):
+            raise ValueError("release and soil must be inside domain")
+        self.escaped_volume = 0.0
+        # Only outlet cells adjacent to terrain can receive debris.
+        adjacent = neighbour_stack(terrain, fill_value=False).any(axis=0)
+        self._outlet_indices = np.flatnonzero(exits & adjacent)
+        self._inside = (neighbour_stack(terrain | exits, fill_value=False)
+                        & terrain[None, :, :])
         self._inside_uc = self._inside.astype(np.uint8)
         self._max_impact_mask = np.zeros((self.height, self.width), dtype=bool)
-        # Pre-allocate reusable arrays to reduce allocations
-        self._zeros_hw = np.zeros((self.height, self.width), dtype=self._dtype)
-        self._zeros_6hw = np.zeros((6, self.height, self.width), dtype=self._dtype)
-        self._ones_hw = np.ones((self.height, self.width), dtype=self._dtype)
-        self._inf_hw = np.full((self.height, self.width), np.inf, dtype=self._dtype)
 
     @property
     def altitude(self) -> np.ndarray:
@@ -158,7 +179,7 @@ class SciddicaSS3:
 
     def total_volume(self) -> float:
         """Current debris volume [m³], excluding uneroded soil."""
-        return float(self.thickness.sum() * self.params.cell_area)
+        return float(self.thickness.sum(dtype=np.float64) * self.params.cell_area)
 
     def kinetic_energy(self) -> float:
         """Kinetic energy implied by Qkh [J]."""
@@ -166,7 +187,7 @@ class SciddicaSS3:
             self.params.rho
             * GRAVITY
             * self.params.cell_area
-            * np.sum(self.thickness * self.kinetic_head)
+            * np.sum(self.thickness * self.kinetic_head, dtype=np.float64)
         )
 
     def total_energy(self) -> float:
@@ -176,7 +197,7 @@ class SciddicaSS3:
         )
 
         return float(
-            self.params.rho * GRAVITY * self.params.cell_area * cell_energy.sum()
+            self.params.rho * GRAVITY * self.params.cell_area * cell_energy.sum(dtype=np.float64)
         )
 
     def _mobilize_soil(self) -> tuple[np.ndarray, ...]:
@@ -282,6 +303,7 @@ class SciddicaSS3:
             shift_friction=friction,
             submerged=submerged,
             params=self.params,
+            use_numba=self.use_numba,
         )
 
         external = requested * shifted_result.external_fraction
@@ -442,16 +464,27 @@ class SciddicaSS3:
             return
         np.logical_or(self._max_impact_mask, self.thickness > IMPACT_THRESHOLD, out=self._max_impact_mask)
 
+    def _drain_outlets(self) -> None:
+        indices = self._outlet_indices
+        if not indices.size:
+            return
+        self.escaped_volume += float(self.thickness.flat[indices].sum(dtype=np.float64) * self.params.cell_area)
+        for name in ("thickness", "kinetic_head", "momentum_x", "momentum_y", "barycentre_x", "barycentre_y"):
+            getattr(self.state, name).flat[indices] = 0
+
     def step(self) -> None:
         """Advance one step, computing only on a window around the debris."""
         full_state = self.state
         full_inside = self._inside
+        full_inside_uc = self._inside_uc
 
         occupied = full_state.thickness > 0.0
         rows = np.flatnonzero(occupied.any(axis=1))
 
         if rows.size == 0:
-            self._step_full()          # nothing moving: keeps time/counters consistent
+            self._step_full()
+            self._drain_outlets()
+            self._record_impact()
             return
 
         cols = np.flatnonzero(occupied.any(axis=0))
@@ -464,6 +497,8 @@ class SciddicaSS3:
         # Window covers most of the grid: slicing would only add copies.
         if (r1 - r0) * (q1 - q0) > 0.6 * self.height * self.width:
             self._step_full()
+            self._drain_outlets()
+            self._record_impact()
             return
 
         window = (slice(r0, r1), slice(q0, q1))
@@ -472,7 +507,7 @@ class SciddicaSS3:
             **{name: value[window].copy() for name, value in vars(full_state).items()}
         )
         self._inside = full_inside[:, window[0], window[1]]
-        self._inside_uc = self._inside.astype(np.uint8)
+        self._inside_uc = np.ascontiguousarray(full_inside_uc[:, window[0], window[1]])
 
         try:
             self._step_full()
@@ -481,9 +516,10 @@ class SciddicaSS3:
         finally:
             self.state = full_state
             self._inside = full_inside
-            self._inside_uc = self._inside.astype(np.uint8)
+            self._inside_uc = full_inside_uc
 
-        self._record_impact()
+        self._drain_outlets()
+        np.logical_or(self._max_impact_mask[window], self.thickness[window] > IMPACT_THRESHOLD, out=self._max_impact_mask[window])
 
     def _step_full(self) -> None:
         """Advance the grid by one synchronous cellular-automaton step."""
@@ -525,6 +561,7 @@ class SciddicaSS3:
                 self._cpp_rho_water,
                 water_level,
                 1 if self.water_level is not None else 0,
+                0 if self.cpp_threads is None else self.cpp_threads,
             )
             self.mass_lost += float(mass_lost)
             self.time += p.pt
@@ -744,6 +781,8 @@ class SciddicaSS3:
         self.time += p.pt
         self.steps_completed += 1
 
+        for name, value in vars(st).items():
+            setattr(st, name, np.ascontiguousarray(value, dtype=self._dtype))
         self._assert_finite_state()
 
     def _head_after_internal_flow(

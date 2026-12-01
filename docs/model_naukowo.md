@@ -80,6 +80,10 @@ prędkość, objętość i energię kinetyczną, co pozwala ocenić, kiedy masa 
 - Jeśli siatka referencji różni się od siatki modelu, referencja jest próbkowana na siatkę modelu metodą
   najbliższego sąsiada (to wprowadza niewielką rozbieżność; w teście Cascadia: 0,549 wg r.avaflow vs 0,556 wg nas).
 
+Kalibracja Optuna SS3 stosuje tę definicję bezpośrednio na siatce heksagonalnej,
+z uwzględnieniem stanu początkowego i maski `evaluation_mask`. Starsze badania
+Optuna oceniały końcową grubość > 1e-6 m; ich wyniki nie są bezpośrednio porównywalne.
+
 ### 4.2 Metryki
 
 Niech TP, FP, FN, TN to liczby komórek (zgodne, nadmiar modelu, niedobór modelu, zgodny brak zasięgu).
@@ -115,8 +119,9 @@ używamy ilorazu (zgodnie z SS3 i z CSI w r.avaflow). Nie mylić z SPI (syntheti
    z kalibracji na zdarzeniu bazowym, więc dochodzi niepewność ekstrapolacji.
 4. **Rozdzielczość:** siatka 30 m jest gruba względem wąskich dolin; zawyżony rozlew na płaskim terenie widać już w
    teście Cascadia.
-5. **Różnica modeli:** SS3 nie ma wody ani lodu, więc w scenariuszach zmieniających udział lodu i wody jego
-   reakcję trzeba modelować przez parametry mobilności, co jest arbitralne i musi być jawnie zaznaczone.
+5. **Różnica modeli:** SS3 nie rozdziela faz wody i lodu wewnątrz przepływu. Uwzględnia jednak inne
+   parametry ruchu pod wodą, wypór, opór i stratę materiału przy wejściu do wody. Zmianę składu
+   mieszaniny nadal odwzorowuje się przez parametry efektywne, co trzeba jawnie zaznaczyć.
 
 ## 6. Słownik
 
@@ -131,3 +136,12 @@ używamy ilorazu (zgodnie z SS3 i z CSI w r.avaflow). Nie mylić z SPI (syntheti
 | CSI | critical success index, w r.avaflow to samo co Jaccard |
 | mapset / lokalizacja (GRASS) | katalog roboczy GRASS-a; nasza lokalizacja `xy_loc` ma generyczny układ XY |
 
+
+## Implementacja SS3 i odtwarzalność
+
+Wersja CPU zachowuje kolejność faz i równania implementacji referencyjnej Python.
+Opis zmian technicznych, źródła naukowe oraz granice walidacji znajdują się w
+[ss3_implementation.md](ss3_implementation.md). Testy zgodności backendów nie
+zastępują walidacji modelu względem obserwacji. Tryb float32 zachowuje typ stanu,
+ale nie gwarantuje identycznego zasięgu jak float64; progi i kryteria kalibracji
+pozostały bez zmian.

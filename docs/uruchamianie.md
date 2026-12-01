@@ -189,3 +189,45 @@ głównie między modelami i względem bazy.
 | `ERROR: wxGUI requires wxPython` | nieszkodliwe, GUI nie jest potrzebne |
 | `[uwaga] siatka referencji (5.0 m) != siatka modelu (20.0 m)` | informacja, nie błąd; referencja jest przepróbowana najbliższym sąsiadem |
 | wykresy się nie generują | sprawdź pakiety R (krok 1b) |
+
+## SS3: budowa i równoległa kalibracja CPU
+
+Środowiska `.venv`/`venv` skopiowane z innego komputera nie są przenośne.
+Utwórz nowe środowisko Python >=3.13 i zainstaluj projekt przez `pip install .`
+lub `pip install -e .`. Po zmianach C++ przebuduj rozszerzenie (ABI 4).
+
+```bash
+python -m pytest -q
+python -m sciddica_ss3.optimize --data-dir data/nepal_ss3/copernicus \
+  --use-cpp --use-float32 --n-jobs 4 --cpp-threads 1 --max-steps 50000
+```
+
+Równoległość dotyczy przede wszystkim prób Optuna; domyślnie każda próba używa
+jednego wątku C++. Więcej prób wymaga także więcej pamięci. CUDA nie jest
+zaimplementowana w tym checkoutcie. Aktualny kontrakt implementacji, ograniczenia
+float32 i pomiary: [ss3_implementation.md](ss3_implementation.md).
+
+Kalibracja SS3 v2 wymaga ponownej konwersji z maskami terenu, odpływu i oceny:
+
+```bash
+python -m ravaflow_tools.to_ss3 data/nepal/derived/v2/copernicus \
+  --out data/nepal_ss3/copernicus --pc 45 --fill-value 0 --boundary open --outlet-west-of 300000 --volume 140e6
+```
+
+Cel Optuna: maksymalna w czasie grubość ≥ 0,1 m, tylko w znanym obszarze referencji.
+Domyślne nowe badanie: `sciddica_ss3_nepal_peak_v3`, mapy: `best_results_peak_v3`.
+Stare badania nie są kontynuowane z nową definicją wyniku. `termination_reason`
+i historia kontroli w atrybutach próby rozróżniają zbieżność od limitu kroków.
+Limit 50 000 to zabezpieczenie, nie gwarancja zbieżności; dla najlepszych prób
+sprawdź dłuższy przebieg. `pml`/`pwr` nie są strojone przy `water_level=None`.
+
+Pełna instrukcja konwersji danych i kalibracji SS3 znajduje się w
+[README modelu](../sciddica_ss3/README.md#preparing-data-and-running-optuna).
+Domyślny limit wynosi 50 000 kroków, a budżet 200 dodatkowych prób.
+`--n-jobs` oznacza liczbę równoległych prób, natomiast `--n-cores`
+(alias `--cpp-threads`) liczbę wątków C++ **na próbę**. Zalecany punkt startowy
+to `--n-jobs 4 --n-cores 1`, o ile wystarcza pamięci RAM.
+Dla równoległych prób używaj `--storage journal://results/ss3/study.journal`;
+SQLite wymaga `--n-jobs 1`. Zmiana danych lub limitu kroków wymaga nowej nazwy
+badania. Ctrl-C przerywa nieukończone próby bez ich oceniania i zapisuje najlepszy
+ukończony wynik w `best_parameters.json`.

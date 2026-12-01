@@ -7,8 +7,8 @@ modelem ciągłym **r.avaflow v4**. Porównujemy je pod względem dokładności 
 kosztu obliczeń, a potem sprawdzamy scenariusze „co by było, gdyby” (tama na trasie, inna masa lodowca, inny
 udział lodu i wody). Pełny opis celów i pytań badawczych RQ1–RQ9 jest w planie projektu.
 
-To repozytorium zawiera **część r.avaflow**: uruchamianie modelu, ocenę wyników, wizualizację, kontrolę danych
-wejściowych i scenariusze. Część SS3 powstaje osobno, ale ma korzystać z tych samych danych i tych samych metryk.
+To repozytorium zawiera **część r.avaflow i model SS3**: uruchamianie modelu, ocenę wyników, wizualizację, kontrolę danych
+wejściowych i scenariusze. Implementacja SS3 korzysta z konwersji tych danych na siatkę heksagonalną.
 
 ## Gdzie co jest
 
@@ -36,6 +36,18 @@ wejściowych i scenariusze. Część SS3 powstaje osobno, ale ma korzystać z ty
 ├── data/                      dane (poza Gitem; zob. data/README.md)
 └── r.avaflow.40G/             kod r.avaflow (poza Gitem; pobierany osobno)
 ```
+
+## SCIDDICA-SS3: CPU i kalibracja
+
+Repozytorium zawiera także model SS3 w Pythonie i opcjonalne rozszerzenie C++.
+Budowa: `pip install -e .`; użycie: `SciddicaSS3(..., use_cpp=True)`.
+Rozszerzenie wymaga przebudowania po zmianach źródeł (ABI 4).
+
+Kalibracja Optuna domyślnie używa jednego wątku C++ na próbę. Równoległość
+ustawia się przez `--n-jobs`; `--cpp-threads` pozwala zmienić liczbę wątków
+wewnątrz próby. Nieudane numerycznie próby otrzymują stan FAIL, a nie wynik 0.
+CUDA nie jest dostępna w tym checkoutcie; tryb budowania AUTO pomija brakujące
+źródła. Szczegóły: `sciddica_ss3/README.md` i `docs/ss3_implementation.md`.
 
 ## Szybki start
 
@@ -91,3 +103,5 @@ siatka lub rozmiar komórki w poszczególnych plikach, układ geograficzny (stop
 Krótko: pipeline r.avaflow jest uruchomiony i sprawdzony na przykładzie Cascadia, a walidator, dane syntetyczne
 i scenariusze są gotowe i przetestowane bez GRASS-a. Szczegóły, wyniki i co z nich wynika: `docs/stan_prac.md`.
 
+
+Instrukcja [przygotowania danych i kalibracji SS3 przez Optuna](sciddica_ss3/README.md#preparing-data-and-running-optuna) opisuje limit kroków, zapis badań oraz `--n-jobs` i `--n-cores`.

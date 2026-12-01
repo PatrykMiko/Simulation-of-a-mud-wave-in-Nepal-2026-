@@ -5,6 +5,7 @@ __pycache__/
 *.pyc
 .pytest_cache/
 uv.lock
+build/
 
 # --- ustawienia edytorów ---
 .idea/
@@ -22,6 +23,7 @@ data/*
 
 # --- wyniki i pliki generowane przy przebiegach ---
 *_results/
+results/
 *_score/
 *.run.log
 *.run.sh

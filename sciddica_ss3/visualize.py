@@ -14,6 +14,7 @@ def run_headless(
     steps: int = 300,
     report_every: int = 50,
     progress: bool = True,
+    sync_every: int | None = None,
 ) -> None:
     """Run the model and report debris, soil and volume conservation."""
     if steps < 0:
@@ -45,7 +46,10 @@ def run_headless(
             pass
 
     for i in iterator:
-        model.step()
+        if getattr(model, "backend", "cpu") == "cuda":
+            model.run(1, progress=False, sync_every=sync_every)
+        else:
+            model.step()
 
         if i % report_every == 0 or i == steps - 1:
             current_solid = float((model.thickness.sum() + model.soil_depth.sum()) * area)

@@ -1,7 +1,7 @@
 """Converter: Ravaflow data directory -> SCIDDICA-SS3 arrays on a hexagonal grid.
 
 The rasters are resampled onto the centres of hexagonal cells (no shear), and
-cells outside the data or holding a constant fill value become walls.
+no-data cells become closed walls or explicit absorbing outlets.
 
 Usage:
     python -m ravaflow_tools.to_ss3 data/nepal --out data/nepal_ss3 \
@@ -50,7 +50,15 @@ def _json_default(obj):
 
 
 def convert(directory, out, water_level=None, volume=None, cellsize=None, epsg=None,
-            pc=None, write_rasters=False, fill_value=None):
+            pc=None, write_rasters=False, fill_value=None, boundary="closed", outlet_west_of=None):
+    if fill_value is not None and not np.isfinite(fill_value):
+        raise ValueError("fill_value must be finite or None")
+    if boundary not in ("open", "closed"):
+        raise ValueError("boundary must be open or closed")
+    if boundary == "open" and (outlet_west_of is None or not np.isfinite(outlet_west_of)):
+        raise ValueError("open boundaries require an explicit finite outlet_west_of easting; lateral no-data edges are not outlets")
+    if boundary == "closed" and outlet_west_of is not None:
+        raise ValueError("outlet_west_of requires boundary=open")
     rep = check_inputs.check_inputs(directory, volume=volume, cellsize=cellsize, epsg=epsg)
     rep.print()
     if not rep.ok:
@@ -88,9 +96,22 @@ def convert(directory, out, water_level=None, volume=None, cellsize=None, epsg=N
         soil = np.zeros_like(z)
 
     reference = None
+    evaluation = None
     if "reference_extent" in arrays:
+        raw_reference = arrays["reference_extent"]
+        evaluation = np.isfinite(raw_reference) & (raw_reference >= 0)
+        ref_nodata = metas["reference_extent"].get("nodata")
+        if ref_nodata is not None:
+            evaluation &= raw_reference != ref_nodata
         reference = _clean(arrays["reference_extent"],
                            metas["reference_extent"].get("nodata")) > 0
+
+    if fill_value is None and evaluation is not None and np.any((z == 0) & ~evaluation):
+        raise ValueError(
+            "Zero elevations overlap unknown reference cells. Specify --fill-value 0 "
+            "for zero-filled exterior terrain (Nepal v2), or explicitly specify the "
+            "actual fill value if zero is valid terrain."
+        )
 
     source_volume = float(h.sum() * cs ** 2)
 
@@ -106,7 +127,7 @@ def convert(directory, out, water_level=None, volume=None, cellsize=None, epsg=N
         sys.exit(1)
 
     if blocked_src.any():
-        print(f"komórki bez danych: {blocked_src.mean():.1%} siatki -> ściany")
+        print(f"komórki bez danych: {blocked_src.mean():.1%} siatki; boundary={boundary}")
         # Replace them by the nearest real altitude so interpolation makes no ramps
         # at the edge of the data.
         nearest = np.asarray(
@@ -134,7 +155,23 @@ def convert(directory, out, water_level=None, volume=None, cellsize=None, epsg=N
     usable = valid & ~blocked_hex                   # cells that are real terrain
     wall = float(z.max()) + WALL_MARGIN
 
-    altitude = np.where(usable, z_hex, wall)
+    # Exterior no-data is only a candidate; the explicit gate selects the outlet.
+    # Interior DEM holes remain closed; they are not drainage outlets.
+    from scipy.ndimage import binary_fill_holes
+    exterior = ~binary_fill_holes(~blocked_src)
+    outlet = (to_hex(exterior.astype(float), ref_meta, pc, order=0)[0] > 0.5) | ~valid
+    outlet &= ~usable
+    if boundary == "closed":
+        outlet[:] = False
+    else:
+        rows, cols = np.indices(usable.shape)
+        easting = ref_meta["xll"] - xoff + np.sqrt(3.0) * pc * (cols + 0.5 * rows)
+        outlet &= easting <= outlet_west_of
+        from sciddica_ss3.geometry import neighbour_stack
+        outlet &= neighbour_stack(usable, fill_value=False).any(axis=0)
+        if not np.any(outlet):
+            raise ValueError("outlet gate does not touch valid terrain; check its easting")
+    altitude = np.where(usable, z_hex, np.where(outlet, 0.0, wall))
     thickness = np.where(usable, np.clip(h_hex, 0.0, None), 0.0)
     soil_depth = np.where(usable, np.clip(s_hex, 0.0, None), 0.0)
 
@@ -143,16 +180,22 @@ def convert(directory, out, water_level=None, volume=None, cellsize=None, epsg=N
         "thickness": thickness,
         "soil_depth": soil_depth,
         "domain": usable,
+        "outlet": outlet,
     }
     if reference is not None:
         ref_hex = to_hex(reference.astype(np.float64), ref_meta, pc, order=0)[0] > 0.5
-        arrays_out["reference"] = ref_hex & usable
+        eval_hex = to_hex(evaluation.astype(float), ref_meta, pc, order=0)[0] > 0.5
+        arrays_out["evaluation_mask"] = eval_hex & usable
+        arrays_out["reference"] = ref_hex & arrays_out["evaluation_mask"]
 
     # ---- report ---------------------------------------------------------------------
     hex_area = HEX_AREA_FACTOR * pc ** 2
     volume_after = float(thickness.sum() * hex_area)
     print(f"siatka heksagonalna: {altitude.shape[0]} x {altitude.shape[1]}, "
           f"pc = {pc:.2f} m (bok), pole komórki = {hex_area:.1f} m2")
+    print(f"teren: {int(usable.sum())} komórek; odpływ: {int(outlet.sum())} komórek; "
+          f"brama E <= {outlet_west_of}" if boundary == "open" else
+          f"teren: {int(usable.sum())} komórek; wszystkie granice zamknięte")
     print(f"objętość źródłowa:     {source_volume:.4g} m3")
     print(f"objętość po konwersji: {volume_after:.4g} m3")
     if source_volume > 0:
@@ -179,6 +222,10 @@ def convert(directory, out, water_level=None, volume=None, cellsize=None, epsg=N
     )
 
     sidecar = {
+        "schema_version": 2,
+        "boundary": boundary,
+        "outlet_west_of": outlet_west_of,
+        "fill_value": fill_value,
         "cellsize": float(pc),                      # hexagon side length, used as pc by the model
         "source_cellsize": float(cs),
         "hex": True,
@@ -207,12 +254,16 @@ def main():
     ap.add_argument("--pc", type=float, default=None,
                     help="hexagon side length in m (default: 0.62 x raster cell size)")
     ap.add_argument("--fill-value", type=float, default=None,
-                    help="altitude used as 'no data' outside the DEM; those cells become walls")
+                    help="altitude used as no data outside the DEM (handled by --boundary)")
+    ap.add_argument("--boundary", choices=("open", "closed"), default="closed",
+                    help="Closed walls (default), or an explicit downstream outlet gate")
+    ap.add_argument("--outlet-west-of", type=float, default=None,
+                    help="For --boundary open: open only exterior cells west of this projected easting [m]")
     ap.add_argument("--write-rasters", action="store_true")
     a = ap.parse_args()
     convert(a.directory, a.out, water_level=a.water_level, volume=a.volume,
             cellsize=a.cellsize, epsg=a.epsg, pc=a.pc, write_rasters=a.write_rasters,
-            fill_value=a.fill_value)
+            fill_value=a.fill_value, boundary=a.boundary, outlet_west_of=a.outlet_west_of)
 
 
 if __name__ == "__main__":

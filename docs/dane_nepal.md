@@ -65,7 +65,8 @@ Poza folderami DEM-ów: `data/nepal/domain_mask.tif` (1 = obszar roboczy), `data
 - **Obszar roboczy** = bufor 2 km wokół osi rzeki przycięty do pokrycia wszystkich trzech DEM-ów
   (434 238 komórek). Fala wychodzi z obszaru na zachodniej krawędzi (595 komórek obserwowanego zasięgu
   leży już poza obszarem). Poza obszarem `elevation` = 0, czyli tworzy się „klif”: masa, która tam dojdzie,
-  spada i znika. Warto liczyć, ile masy opuszcza obszar.
+  spada i znika. W SS3 ten odpływ dopuszczamy wyłącznie przy zachodnim końcu doliny
+  (E ≤ 300 000 m); pozostałe brzegi bufora są zamknięte, aby nie tworzyć bocznych klifów.
 
 ## 4. Uwagi do modeli
 
@@ -81,6 +82,11 @@ Poza folderami DEM-ów: `data/nepal/domain_mask.tif` (1 = obszar roboczy), `data
 - Sprawdźcie, że `release_height` jest w SS3 **dodawane** do `elevation` (a nie odejmowane ani traktowane jak
   wysokość bezwzględna).
 - `reference_extent` zawiera -1: nie wczytujcie go jako „0 = brak zasięgu”.
+- Konwersja SS3 dla v2: `--fill-value 0 --boundary open --outlet-west-of 300000`. Zapisuje oddzielne maski
+  `domain`, `outlet`, `evaluation_mask`. Odpływ jest usuwany po kroku i zapisywany
+  jako `escaped_volume`; nie płynie dalej po zerowej wysokości poza obszarem.
+  Boki doliny, górny brzeg i wewnętrzne dziury DEM pozostają zamknięte.
+  Bez odpływu: `--boundary closed` bez bramy. Kalibracja wymaga nowych masek.
 
 ## 5. Ocena wyników
 
