@@ -1,43 +1,40 @@
-# --- środowiska wirtualne i cache ---
+.venv*/
 venv/
-.venv/
 __pycache__/
-*.pyc
+*.py[cod]
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage*
+htmlcov/
 uv.lock
-
-# --- ustawienia edytorów ---
+*.egg-info/
+/build/
+/dist/
 .idea/
 .vscode/
 .DS_Store
-
-# --- zewnętrzne oprogramowanie: pobierane osobno (docs/uruchamianie.md) ---
-r.avaflow.40G/
-
-# --- dane: poza Gitem (patrz data/README.md) ---
+/.local-tools/
+/r.avaflow.40G/
+/reruns/
+/calibration_runs/
+/wyniki/
+/wyniki_final/
 data/*
-!data/README.md
 !data/nepal
 !data/calibration
-
-# --- wyniki i pliki generowane przy przebiegach ---
-*_results/
-*_score/
-*.run.log
-*.run.sh
-scenarios_summary.csv
-simulation_of_a_mud_wave_in_nepal_2026.egg-info/dependency_links.txt
-simulation_of_a_mud_wave_in_nepal_2026.egg-info/entry_points.txt
-simulation_of_a_mud_wave_in_nepal_2026.egg-info/PKG-INFO
-simulation_of_a_mud_wave_in_nepal_2026.egg-info/requires.txt
-simulation_of_a_mud_wave_in_nepal_2026.egg-info/SOURCES.txt
-simulation_of_a_mud_wave_in_nepal_2026.egg-info/top_level.txt
-
-
+# Deposited assets and solver sources travel with a normal clone.
+# These repository rules also override common user-level binary exclusions.
+!/ravaflow/results/
+!/ravaflow/results/**
+!/ravaflow/vendor/
+!/ravaflow/vendor/r.avaflow.40G-rev7.zip
+!/data/nepal/**/
+!/data/nepal/**/*.tif
+!/data/nepal/**/*.gpkg
+!/data/nepal/**/*.json
+!/data/calibration/*.gpkg
+/data/nepal/debug/
 *.gpkg-shm
 *.gpkg-wal
-
 *.aux.xml
-
-/.local-tools/
-/wyniki/

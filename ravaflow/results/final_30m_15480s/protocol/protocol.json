@@ -1,0 +1,200 @@
+{
+  "objective": {
+    "version": "iou-dynamics-v1",
+    "crs": "EPSG:32645",
+    "sample_interval_s": 5.0,
+    "wet_depth_m": 1.0,
+    "min_wet_cells": 3,
+    "speed_window_s": 60.0,
+    "min_speed_samples": 6,
+    "points": [
+      {
+        "id": "gyirong_proxy_fid3",
+        "x": 340923.538839214,
+        "y": 3129063.230580393,
+        "radius_m": 200.0,
+        "speed_target_m_s": 22.0,
+        "speed_tolerance_factor": 5.0,
+        "arrival_target_s": 350.0,
+        "arrival_tolerance_factor": 5.0,
+        "location_basis": "Existing fid3 at 28.2779807124 N, 85.3780340267 E, Gyirong/Rasuwagadhi sector; spatial proxy, not a surveyed velocity section.",
+        "speed_basis": "Yin et al., DOI 10.16031/j.cghc.202610008: mean arrival speed about 22 m/s at Gyirong. Our local, depth-weighted mean phase speed over the first 60 s is an operational proxy, not an identical observable.",
+        "arrival_basis": "Li et al., DOI 10.1007/s11629-026-1482-y: 14.2 km along Lende in about 350 s. Repository river-axis chainage from projected source centroid to fid3 is about 13.46 km. Model t=0 is source release in the valley; correspondence is approximate.",
+        "uncertainty_basis": "Factor 5 tolerances requested for this screening experiment; NOT measured confidence intervals. Spatial radius, wet threshold and first-wave window are modelling choices. A pass is not independent validation."
+      }
+    ],
+    "references": [
+      "https://www.zgdzzhyfzxb.com/en/article/doi/10.16031/j.cghc.202610008?viewType=HTML",
+      "https://jms.imde.ac.cn/en/article/doi/10.1007/s11629-026-1482-y?viewType=HTML"
+    ],
+    "excluded": "67 m/s concerns the avalanche impact, outside our simulated stage. Unlocated bend speed, run-up and whole-cascade travel time are not calibration targets. The separate 36.2 m/s gorge estimate is context, not a second independent observation."
+  },
+  "threshold_m": 0.1,
+  "source_excluded": true,
+  "concurrent_workers": 1,
+  "cap_s": 43200,
+  "interval_s": 120,
+  "outlet_epsg32645": [
+    300225.0,
+    3076875.0
+  ],
+  "grid": {
+    "sources": {
+      "copernicus/elevation.tif": "91572b6ea558d3d85f319b1c074cae476ea72a086bc56dc9d17bc26498ec84a1",
+      "copernicus/release_height.tif": "587ef153e2446694066d0819e7092543ff4f9abf5df182cede1905fecb2ad9a6",
+      "copernicus/entrainment_height.tif": "8c73ce90ede9316140e164bd21845442cfacd1811b1db1b14529335ca2c1b2aa",
+      "copernicus/reference_extent.tif": "d813cb1526f8239b264e6037a34c5ef72bbf67594d468b305cdc33c3d78c2a44"
+    },
+    "factor": 1,
+    "shape": [
+      2096,
+      1971
+    ],
+    "volume_before_m3": 140000060.96191406,
+    "volume_after_m3": 140000060.96191406,
+    "boundary": "nearest measured terrain; extrapolated cells excluded from evaluation",
+    "reference": "any-overlap preview only; objective uses native reference",
+    "meta": {
+      "ncols": 1971,
+      "nrows": 2096,
+      "xll": 298050.0,
+      "yll": 3074550.0,
+      "cellsize": 30.0,
+      "nodata": -9999.0
+    }
+  },
+  "environment": {
+    "environment": {
+      "files": {
+        "/home/wojciech/mud-sim/ravaflow_tools/__init__.py": "d9570b3fe2c1c9d138be595d8a537b66d5397381b657c01df7ad1c2653977658",
+        "/home/wojciech/mud-sim/ravaflow_tools/check_inputs.py": "21f19260cfc49544070bdceda3fb2d059f7727aefe3543cdb81e3dd49e2a6330",
+        "/home/wojciech/mud-sim/ravaflow_tools/checkpoint.py": "2143d64b4bf7bebe0460f38cea95c1e68f234d56b02748f7ffb5c3f1cef9fec1",
+        "/home/wojciech/mud-sim/ravaflow_tools/hexgrid.py": "0516dec9a7a9997f1fd44d5e20664fc8f8fa089ef716761fac0f140e9d12aa1b",
+        "/home/wojciech/mud-sim/ravaflow_tools/metrics.py": "92ef8fa2df8575bbd81855ff968292dd585f2afebf97b3b7121774693235d57e",
+        "/home/wojciech/mud-sim/ravaflow_tools/nepal.py": "1f7db7e11f7e9c041d773b847db757eba80a84cc7adbdd08c7b9188b345c0493",
+        "/home/wojciech/mud-sim/ravaflow_tools/prepare_nepal_data.py": "1860a52e37d12337bac17ac034b5874563a8a59e96ddfc478a73cfcbf677a67b",
+        "/home/wojciech/mud-sim/ravaflow_tools/runner.py": "eae07bc60adc60c621ad535b32bfc30f2a8b95e958f2e942259e5ec469002342",
+        "/home/wojciech/mud-sim/ravaflow_tools/scenarios.py": "23b978254f2ffec346125eb02b83e7c3c5bc75f1d876c62baa0abe3f08b0ac21",
+        "/home/wojciech/mud-sim/ravaflow_tools/score.py": "8131453a41573f7e9bf6544cbf12029d9e6bf35346b75d1a0d6170147099db1e",
+        "/home/wojciech/mud-sim/ravaflow_tools/synthetic.py": "108e1bf1bd654ca02c451a7e4bbefa2d257193c120c61faa37fe0c5c7c67df2d",
+        "/home/wojciech/mud-sim/ravaflow_tools/to_ss3.py": "e52580dd92cb56387cbaa64b5f3e0555a6f860a4fea2abff1d49a04b15dd1000",
+        "/home/wojciech/mud-sim/ravaflow_tools/verify_derived.py": "646a8d2b456357ab11f4d5393d29b4b6f1d3705ef932c7614467724e6a0b9ed9",
+        "/home/wojciech/mud-sim/ravaflow_tools/viz.py": "e902815e29ebac17e94bf3b7f6203e1b64f270ecbeb771c277c63ea5b82da642",
+        "/home/wojciech/mud-sim/.local-tools/dmtcp-4.2.0/bin/dmtcp_command": "e6c9dcedb9c70ade12fbc9919d6f85b93a68a02949cee9778e965647fb3befed",
+        "/home/wojciech/mud-sim/.local-tools/dmtcp-4.2.0/bin/dmtcp_coordinator": "cc0df33b655d8fb605f093691579bcf7b5fb42b5886bf51f28fba35d4ded22fc",
+        "/home/wojciech/mud-sim/.local-tools/dmtcp-4.2.0/bin/dmtcp_get_libc_offset": "332f5d07610f9e9c901f94046125b3ed57a75dbf73f0cdfd22cf7be70a0fd364",
+        "/home/wojciech/mud-sim/.local-tools/dmtcp-4.2.0/bin/dmtcp_launch": "169ed38626fb5a369bc728647a5f9984afdf9dc45815ac3a35100b7a1e32a2a0",
+        "/home/wojciech/mud-sim/.local-tools/dmtcp-4.2.0/bin/dmtcp_nocheckpoint": "fcfbf4b6f42baa3a27618486a8447858ddfe83dcfbb9d4b1095852c3c4fcefbb",
+        "/home/wojciech/mud-sim/.local-tools/dmtcp-4.2.0/bin/dmtcp_restart": "e39009b24d2051a132cf83a3831843fe5f94ab6267ca144c95dd3222bdd7be9c",
+        "/home/wojciech/mud-sim/.local-tools/dmtcp-4.2.0/bin/dmtcp_ssh": "46fda905cd3c22a96f29ff79151f0ddb089f2fae52e86cddaee82a7c2e51d758",
+        "/home/wojciech/mud-sim/.local-tools/dmtcp-4.2.0/bin/dmtcp_sshd": "74711da73491deec0f1f6da172d478da357fa4f0a9a2bf7a80ee73b6d614740e",
+        "/home/wojciech/mud-sim/.local-tools/dmtcp-4.2.0/bin/mtcp_restart": "19e4e1695b810274ed6bd0622e7f585636486b6d0a43f4e6b995618d5a1717cd",
+        "/usr/bin/setarch": "ffae790fc6ef230103ffd6a6d1a28b0842809079cce72e2d365e8225932e00ad",
+        "/home/wojciech/mud-sim/.local-tools/dmtcp-4.2.0/lib/dmtcp/libdmtcp.so": "cd4997c0eca9c089023441ccc783b2e8cd59b8794f2e737918141efac7810904",
+        "/home/wojciech/mud-sim/.local-tools/dmtcp-4.2.0/lib/dmtcp/libdmtcp_alloc.so": "273890576a8a97bbb87b423133c08f7f5d9eb78c0fd1ae05b0461e47614914d5",
+        "/home/wojciech/mud-sim/.local-tools/dmtcp-4.2.0/lib/dmtcp/libdmtcp_dl.so": "fc64c3dc0a410a91e4d586c69ac4df7cd503d586d69a8035622bc4be22ca7505",
+        "/home/wojciech/mud-sim/.local-tools/dmtcp-4.2.0/lib/dmtcp/libdmtcp_ipc.so": "091038bcf583bb6b9fb217bf314436c00d6efb66e46f50459d3e553785fc4ff1",
+        "/home/wojciech/mud-sim/.local-tools/dmtcp-4.2.0/lib/dmtcp/libdmtcp_modify-env.so": "0f53d5475476dbe4d237f2a8803a193386f1ce6306b89d3e166f03887075e640",
+        "/home/wojciech/mud-sim/.local-tools/dmtcp-4.2.0/lib/dmtcp/libdmtcp_pid.so": "8b826f507a5f1e9ea5ecf8889a92231b7651a6b69b8be0b5542d9f17106cb4df",
+        "/home/wojciech/mud-sim/.local-tools/dmtcp-4.2.0/lib/dmtcp/libdmtcp_svipc.so": "dac01f1a6911bd7d197303dcac070767755e4edd5dae8dcd7079dd759300d794",
+        "/home/wojciech/mud-sim/.local-tools/dmtcp-4.2.0/lib/dmtcp/libdmtcp_timer.so": "ec82ac9f69630c43536d4ad68ad0fce45713d876e688953b460528244a8dd673",
+        "/home/wojciech/mud-sim/.local-tools/dmtcp-4.2.0/lib/dmtcp/libdmtcp_unique-ckpt.so": "78a4d09238717c6301b7b7426f814c4cd9e7f61a799152ecc1d8b4bfe6cdfd3b",
+        "/usr/bin/python3.12": "e50d468e8b0adfb05733f5b87b3cff34829c4a8c1aea50c865aa8bdfe4bb150f",
+        "/home/wojciech/mud-sim/.local-tools/libnepal_checkpoint_files.so": "f958355759492c02713322aeeb71cc4761ce721d2689f2b2abb31644c8712c45",
+        "/home/wojciech/mud-sim/scripts/dmtcp-file-policy.c": "a2fe9d573e733c2a5adc491013839b9846caf4a9848eb8a12092cd7f65793ea3",
+        "/usr/bin/grass": "24d5ea0aa00243a6fb7537a3a719b755e61c8401f7ce7f421e87e2b21a126470"
+      },
+      "file_modes": {
+        "/home/wojciech/mud-sim/ravaflow_tools/__init__.py": 436,
+        "/home/wojciech/mud-sim/ravaflow_tools/check_inputs.py": 436,
+        "/home/wojciech/mud-sim/ravaflow_tools/checkpoint.py": 436,
+        "/home/wojciech/mud-sim/ravaflow_tools/hexgrid.py": 436,
+        "/home/wojciech/mud-sim/ravaflow_tools/metrics.py": 436,
+        "/home/wojciech/mud-sim/ravaflow_tools/nepal.py": 436,
+        "/home/wojciech/mud-sim/ravaflow_tools/prepare_nepal_data.py": 436,
+        "/home/wojciech/mud-sim/ravaflow_tools/runner.py": 436,
+        "/home/wojciech/mud-sim/ravaflow_tools/scenarios.py": 436,
+        "/home/wojciech/mud-sim/ravaflow_tools/score.py": 436,
+        "/home/wojciech/mud-sim/ravaflow_tools/synthetic.py": 436,
+        "/home/wojciech/mud-sim/ravaflow_tools/to_ss3.py": 436,
+        "/home/wojciech/mud-sim/ravaflow_tools/verify_derived.py": 436,
+        "/home/wojciech/mud-sim/ravaflow_tools/viz.py": 436,
+        "/home/wojciech/mud-sim/.local-tools/dmtcp-4.2.0/bin/dmtcp_command": 493,
+        "/home/wojciech/mud-sim/.local-tools/dmtcp-4.2.0/bin/dmtcp_coordinator": 493,
+        "/home/wojciech/mud-sim/.local-tools/dmtcp-4.2.0/bin/dmtcp_get_libc_offset": 493,
+        "/home/wojciech/mud-sim/.local-tools/dmtcp-4.2.0/bin/dmtcp_launch": 493,
+        "/home/wojciech/mud-sim/.local-tools/dmtcp-4.2.0/bin/dmtcp_nocheckpoint": 493,
+        "/home/wojciech/mud-sim/.local-tools/dmtcp-4.2.0/bin/dmtcp_restart": 493,
+        "/home/wojciech/mud-sim/.local-tools/dmtcp-4.2.0/bin/dmtcp_ssh": 493,
+        "/home/wojciech/mud-sim/.local-tools/dmtcp-4.2.0/bin/dmtcp_sshd": 493,
+        "/home/wojciech/mud-sim/.local-tools/dmtcp-4.2.0/bin/mtcp_restart": 493,
+        "/usr/bin/setarch": 493,
+        "/home/wojciech/mud-sim/.local-tools/dmtcp-4.2.0/lib/dmtcp/libdmtcp.so": 493,
+        "/home/wojciech/mud-sim/.local-tools/dmtcp-4.2.0/lib/dmtcp/libdmtcp_alloc.so": 493,
+        "/home/wojciech/mud-sim/.local-tools/dmtcp-4.2.0/lib/dmtcp/libdmtcp_dl.so": 493,
+        "/home/wojciech/mud-sim/.local-tools/dmtcp-4.2.0/lib/dmtcp/libdmtcp_ipc.so": 493,
+        "/home/wojciech/mud-sim/.local-tools/dmtcp-4.2.0/lib/dmtcp/libdmtcp_modify-env.so": 493,
+        "/home/wojciech/mud-sim/.local-tools/dmtcp-4.2.0/lib/dmtcp/libdmtcp_pid.so": 493,
+        "/home/wojciech/mud-sim/.local-tools/dmtcp-4.2.0/lib/dmtcp/libdmtcp_svipc.so": 493,
+        "/home/wojciech/mud-sim/.local-tools/dmtcp-4.2.0/lib/dmtcp/libdmtcp_timer.so": 493,
+        "/home/wojciech/mud-sim/.local-tools/dmtcp-4.2.0/lib/dmtcp/libdmtcp_unique-ckpt.so": 493,
+        "/usr/bin/python3.12": 493,
+        "/home/wojciech/mud-sim/.local-tools/libnepal_checkpoint_files.so": 509,
+        "/home/wojciech/mud-sim/scripts/dmtcp-file-policy.c": 436,
+        "/usr/bin/grass": 493
+      },
+      "python": "3.12.3 (main, Aug 31 2026, 10:18:26) [GCC 13.3.0]",
+      "kernel": "7.2.15-76070215-generic",
+      "machine": "x86_64",
+      "libc": [
+        "glibc",
+        "2.39"
+      ],
+      "root": "/home/wojciech/mud-sim"
+    },
+    "optuna": "5.1.0",
+    "inputs": {
+      "copernicus/elevation.tif": "91572b6ea558d3d85f319b1c074cae476ea72a086bc56dc9d17bc26498ec84a1",
+      "copernicus/release_height.tif": "587ef153e2446694066d0819e7092543ff4f9abf5df182cede1905fecb2ad9a6",
+      "copernicus/entrainment_height.tif": "8c73ce90ede9316140e164bd21845442cfacd1811b1db1b14529335ca2c1b2aa",
+      "copernicus/reference_extent.tif": "d813cb1526f8239b264e6037a34c5ef72bbf67594d468b305cdc33c3d78c2a44"
+    },
+    "files": {
+      "eksperyment/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "eksperyment/autosave.py": "9cc6dd886041bc6f04a30ba10c38eedaf4abfa8892510559e01c5113c200d275",
+      "eksperyment/build.py": "458e0023e6b755472cd9cee04fab85500db8695423b7ae6cb4d63b156fd85ccd",
+      "eksperyment/check_restore.py": "92cf37429da91ca3e4b3f8da17121f3952d2e533ff6e012627626463c608bcbc",
+      "eksperyment/cli.py": "38acd999f15af8a29c571e43f41f9212ce139eb2db01f54c0d005abbed454a30",
+      "eksperyment/design.py": "0eb1324faf99461e50540dfb6b54bf3061d048cdd791f14bef571ecec65d7c74",
+      "eksperyment/objective.py": "0d12e3464041524da163804536d53c810f272f4fe41bef4a82fa9055d8f668c7",
+      "eksperyment/render.py": "e53b81ff2541d1ad27e5dd55a7db3ea96e5e3ebb2921422d0343084bbeee04ee",
+      "eksperyment/resources.py": "a629e6b0c01b549ba2ed13e1f14c180a0ef052ec1dded706e6a4261b3a2968e6",
+      "eksperyment/run.py": "dd4b35896fe15abdc6584b40423b9db815557e308b578e9b374928d6ed542e94",
+      "eksperyment/smoke.py": "0605a50f08397b2de7e01264e4ee54edb9a8e8589de3b52e50e91278ed10ab77",
+      "eksperyment/study.py": "84f17a879b7551388f4901083dc6d3c93402b8148e6e2f86c3d636fc8f2c0742",
+      "eksperyment/monitor.c.inc": "1a1f0fdeec7dee13f35be29c0ed32582859ede67c0a42c89c116d77a87cfe7b6",
+      "eksperyment/dynamics.c.inc": "b678e4569ad353a22ee329a9e590e1eeba2b450b8b346ce2069ee694565da200",
+      "configs/nepal30_objective.json": "aacf3f2b7237e4eaae1297e93bf87ef68577d4b32b2a95c849d0545e9a0513ec",
+      "nepal_final/disk.py": "7b04333f109dce9ffcbca04c0f4ea245c629d920ef19152b940c138e43a04844",
+      "nepal_gradual/simulation.py": "ff723594206901455f7996dd85b27b470288232ee671fa8a10872eafe4174542",
+      "nepal_gradual/bootstrap/sitecustomize.py": "ae02c78df137fed0971ecee836ed3b99130489b5c4c91f18e5cf4cec614a0f3f",
+      "configs/nepal_v2.yaml": "f218e7ab9176d4d87462a886b0917fc7ddc1f40f7e8be92b564c851d67d81982",
+      "configs/nepal_v2_final30.yaml": "dc7b4b37faa08614d7cdc8b9aab04ab951dcfaaf4cfbc20d03cb5e4169e08047",
+      ".local-tools/nepal20/r.avaflow.main": "f71cd170dcbfc775a6f754c52d9d933f4ef27dc75cbe52778e167624d4fc7363",
+      ".local-tools/nepal20/r.avaflow.40G": "b472ba80432125b6f06bedffd4c8de51f0bd03cf49ec639cc8664c3b8dd842ca",
+      "finalny/cli.py": "9a75d04ff6da02945d2917c90be5f5e9c6a61dd4a59950565affd4fe669b8202",
+      "finalny/params.json": "56a3f73b261f32f1c5874325e69c1f33a8ebad0d560eb7580746d715c28107a3"
+    }
+  },
+  "final_run": {
+    "params": {
+      "mode": "instant",
+      "solid_fraction": 0.5,
+      "phi": 35.0,
+      "delta": 5.0,
+      "manning": 0.02,
+      "entrainment_log10": -8.491546964543023
+    },
+    "basis": "Chosen from trials 1-3 of the stopped iou-dynamics-v1 campaign; see finalny/DECYZJA.md"
+  }
+}

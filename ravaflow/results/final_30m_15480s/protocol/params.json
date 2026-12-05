@@ -1,0 +1,8 @@
+{
+  "mode": "instant",
+  "solid_fraction": 0.5,
+  "phi": 35.0,
+  "delta": 5.0,
+  "manning": 0.02,
+  "entrainment_log10": -8.491546964543023
+}

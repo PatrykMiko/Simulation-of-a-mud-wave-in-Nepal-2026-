@@ -1,9 +1,0 @@
-numpy
-scipy
-matplotlib
-pyyaml
-rasterio
-imageio
-pytest
-tqdm
-optuna>=4,<6
