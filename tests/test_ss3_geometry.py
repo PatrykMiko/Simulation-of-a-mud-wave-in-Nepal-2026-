@@ -4,6 +4,7 @@
 import numpy as np
 
 from sciddica_ss3 import shifted, neighbour_stack, cell_centres, hex_vertices, NEIGHBOUR_OFFSETS
+from sciddica_ss3.geometry import nearest_hex_cell
 
 
 class TestShifted:
@@ -66,6 +67,12 @@ class TestCellCentres:
         d1 = np.hypot(x1[0, 1] - x1[0, 0], y1[0, 1] - y1[0, 0])
         d2 = np.hypot(x2[0, 1] - x2[0, 0], y2[0, 1] - y2[0, 0])
         assert abs(d2 / d1 - 2.0) < 1e-10
+
+    def test_nearest_hex_cell_round_trips_centres(self):
+        x, y = cell_centres(4, 5, 45.0)
+        for r in range(4):
+            for q in range(5):
+                assert nearest_hex_cell(x[r, q], y[r, q], 45.0) == (q, r)
 
 
 class TestHexVertices:

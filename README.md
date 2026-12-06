@@ -15,7 +15,58 @@ Data and code accompanying the comparison of r.avaflow and SCIDDICA-SS3. The r.a
 
 ## Run r.avaflow
 
-Clone the repository in a Linux filesystem, using a checkout path without spaces:
+## SCIDDICA-SS3: CPU i kalibracja
+
+Repozytorium zawiera także model SS3 w Pythonie i opcjonalne rozszerzenie C++.
+Budowa: `pip install -e .`; użycie: `SciddicaSS3(..., use_cpp=True)`.
+Rozszerzenie wymaga przebudowania po zmianach źródeł (ABI 4).
+
+Kalibracja Optuna domyślnie używa jednego wątku C++ na próbę. Równoległość
+ustawia się przez `--n-jobs`; `--cpp-threads` pozwala zmienić liczbę wątków
+wewnątrz próby. Nieudane numerycznie próby otrzymują stan FAIL, a nie wynik 0.
+CUDA nie jest dostępna w tym checkoutcie; tryb budowania AUTO pomija brakujące
+źródła. Szczegóły: `sciddica_ss3/README.md` i `docs/ss3_implementation.md`.
+
+## Szybki start
+
+1. Zainstaluj środowisko (GRASS GIS, r.avaflow 4.0G, pakiety Pythona): `docs/uruchamianie.md`, część 1.
+2. Sprawdź, że wszystko działa: `python -m pytest -q` (testy bez GRASS-a), a potem przebieg na przykładzie
+   Cascadia: `docs/uruchamianie.md`, część 3.
+3. Dla własnych danych: `python -m ravaflow_tools.check_inputs data/nepal --volume ... --cellsize 30`, potem
+   konfiguracja w `configs/` i `python -m ravaflow_tools.runner configs/<plik>.yaml`.
+
+## Protokół porównania obu modeli
+
+Wyniki mają być porównywalne, więc oba modele korzystają z tego samego:
+
+- **danych wejściowych**: to samo NMT (siatka 30 m), ten sam obszar odrywania i objętość, ten sam zasięg
+  rzeczywisty (kontrakt danych: `data/README.md`),
+- **definicji zasięgu modelu**: komórka należy do zasięgu, jeśli maksymalna (w czasie) grubość przepływu jest
+  równa lub większa od progu **0,1 m**,
+- **metryk**: indeks Jaccarda e = |R ∩ S| / |R ∪ S| (iloraz, bez pierwiastka), precision, recall, F1, stosunek
+  pól, odległość Hausdorffa. Kod w `ravaflow_tools/metrics.py`.
+
+## Dla osoby od SS3: jak ocenić wynik swojego modelu naszymi metrykami
+
+Potrzebujesz rastra maksymalnej (w czasie) grubości złoża z SS3, zapisanego w tej samej siatce co dane
+(GeoTIFF albo ESRI ASCII). Jeśli siatki się różnią, funkcja `sample_to_grid` przepróbuje referencję.
+
+```python
+from ravaflow_tools import metrics as M
+
+hmax, meta = M.read_raster("wynik_ss3_maks_grubosc.asc")
+ref, ref_meta = M.read_raster("data/nepal/reference_extent.tif")
+if not M.same_grid(meta, ref_meta):
+    ref = M.sample_to_grid(ref, ref_meta, meta)
+
+obs, valid = M.reference_masks(ref, {**meta, "nodata": ref_meta["nodata"]})
+model = M.model_extent(hmax, meta, threshold=0.1)
+print(M.score(model, obs, valid, meta["cellsize"]))   # jaccard, precision, recall, f1, ...
+```
+
+## Dla osób od danych
+
+Format, jakiego potrzebuje model: `data/README.md`. Zanim wyślesz pliki, sprawdź je walidatorem:
 
 ```bash
 git clone https://github.com/PatrykMiko/Simulation-of-a-mud-wave-in-Nepal-2026-.git
@@ -32,6 +83,8 @@ sudo apt-get install -y build-essential grass-core grass-dev libgdal-dev gdal-bi
 
 Check the published outputs in a few seconds. This reads the input checksums, all 131 frames, both deposited GeoTIFFs and the Gyirong time series. Expected whole-area IoU: **0.366725**.
 
+
+Instrukcja [przygotowania danych i kalibracji SS3 przez Optuna](sciddica_ss3/README.md#preparing-data-and-running-optuna) opisuje limit kroków, zapis badań oraz `--n-jobs` i `--n-cores`.
 ```bash
 ./ravaflow/run.sh verify
 ```

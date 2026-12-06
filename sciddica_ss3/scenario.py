@@ -14,6 +14,7 @@ from .constants import SQRT3
 def make_albano_like(
     n: int = 80,
     params: ModelParameters | None = None,
+    **model_kwargs,
 ) -> tuple[SciddicaSS3, np.ndarray, np.ndarray]:
     """Create a synthetic channel and lake."""
     if n < 3:
@@ -58,6 +59,7 @@ def make_albano_like(
         soil,
         p,
         water_level=water_level,
+        **model_kwargs,
     )
 
     return model, x, y

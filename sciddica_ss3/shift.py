@@ -4,7 +4,17 @@
 from __future__ import annotations
 
 import numpy as np
-from numba import njit, prange
+try:
+    from numba import njit, prange
+except Exception:  # pragma: no cover
+    njit = None
+    prange = range
+
+def _maybe_njit(*args, **kwargs):
+    if njit is None:
+        def deco(fn): return fn
+        return deco
+    return njit(*args, **kwargs)
 
 from .constants import EPS, GRAVITY, DIRECTION_X, DIRECTION_Y
 from .state import ModelParameters, ShiftResult
@@ -69,7 +79,6 @@ def _circle_segment(
     return fraction, external_centroid, internal_centroid
 
 
-@njit(cache=True)
 def _circle_segment_scalar(z, r, eps):
     zc = min(max(z, -r), r)
     rad = max(r * r - zc * zc, 0.0)
@@ -88,11 +97,11 @@ def _circle_segment_scalar(z, r, eps):
     return frac, ec, ic
 
 
-@njit(cache=True, parallel=True, error_model="numpy")
 def _shift_kernel(
     kh_in, src, nb, bx, by, fc, sub, active,
     spacing, dt, g, g_sub, wr, ux, uy, eps,
     fractions, travelled, heads, ibx, iby, ebx, eby,
+    circle_segment=_circle_segment_scalar,
 ):
     N = kh_in.size
     apothem = spacing / 2.0
@@ -164,7 +173,30 @@ def _shift_kernel(
             if not can_move:
                 shift = 0.0
 
-            frac, cc, ic = _circle_segment_scalar(apothem - pb - shift, apothem, eps)
+            # When the cell-distance limit truncates travel, stop integrating
+            # acceleration at that distance too. Using the full dt here adds
+            # work for motion that never occurred (especially with large kh).
+            if can_move and raw > remaining:
+                if is_sub and wr > eps:
+                    lo = 0.0
+                    hi = dt
+                    if acc < 0.0:
+                        hi = min(hi, ts)
+                    for _ in range(48):
+                        mid = 0.5 * (lo + hi)
+                        decay = np.exp(-wr * mid)
+                        distance = (speed0 * (1.0 - decay) / wr
+                                    + (acc / wr) * (mid - (1.0 - decay) / wr))
+                        if distance < shift:
+                            lo = mid
+                        else:
+                            hi = mid
+                    decay = np.exp(-wr * (0.5 * (lo + hi)))
+                    new_speed = max(speed0 * decay + (acc / wr) * (1.0 - decay), 0.0)
+                else:
+                    new_speed = np.sqrt(max(speed0 * speed0 + 2.0 * acc * shift, 0.0))
+
+            frac, cc, ic = circle_segment(apothem - pb - shift, apothem, eps)
             if not can_move:
                 frac = 0.0
                 cc = 0.0
@@ -185,6 +217,9 @@ def _shift_kernel(
             eby[d, i] = perp_y + outer_along * uy[d]
 
 
+_circle_segment_jit = _maybe_njit(cache=True)(_circle_segment_scalar)
+_shift_kernel_jit = _maybe_njit(cache=True, parallel=False, error_model="numpy")(_shift_kernel)
+
 def _shift_fraction(
     kinetic_head: np.ndarray,
     source_surface: np.ndarray,
@@ -195,8 +230,9 @@ def _shift_fraction(
     submerged: np.ndarray,
     params: ModelParameters,
     active: np.ndarray | None = None,
+    use_numba: bool = False,
 ) -> ShiftResult:
-    """Shift all cells (or only those in `active`) with the numba kernel.
+    """Shift cells using Python, or Numba when explicitly selected.
 
     Inactive cells carry no outflow, so they receive inert defaults; every
     later use multiplies those values by zero mass.
@@ -216,7 +252,8 @@ def _shift_fraction(
 
     out = [np.empty((6, n)) for _ in range(7)]
 
-    _shift_kernel(
+    kernel = _shift_kernel_jit if use_numba else _shift_kernel
+    kernel(
         kh,
         flat(source_surface),
         np.ascontiguousarray(neighbour_surface, dtype=np.float64).reshape(6, n),
@@ -234,6 +271,7 @@ def _shift_fraction(
         np.ascontiguousarray(DIRECTION_Y, dtype=np.float64),
         EPS,
         *out,
+        _circle_segment_jit if use_numba else _circle_segment_scalar,
     )
 
     def grid(a):

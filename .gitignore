@@ -8,6 +8,9 @@ __pycache__/
 .coverage*
 htmlcov/
 uv.lock
+build/
+
+# --- ustawienia edytorów ---
 *.egg-info/
 /build/
 /dist/
@@ -23,6 +26,22 @@ uv.lock
 data/*
 !data/nepal
 !data/calibration
+
+# --- wyniki i pliki generowane przy przebiegach ---
+*_results/
+results/
+*_score/
+*.run.log
+*.run.sh
+scenarios_summary.csv
+simulation_of_a_mud_wave_in_nepal_2026.egg-info/dependency_links.txt
+simulation_of_a_mud_wave_in_nepal_2026.egg-info/entry_points.txt
+simulation_of_a_mud_wave_in_nepal_2026.egg-info/PKG-INFO
+simulation_of_a_mud_wave_in_nepal_2026.egg-info/requires.txt
+simulation_of_a_mud_wave_in_nepal_2026.egg-info/SOURCES.txt
+simulation_of_a_mud_wave_in_nepal_2026.egg-info/top_level.txt
+
+
 # Deposited assets and solver sources travel with a normal clone.
 # These repository rules also override common user-level binary exclusions.
 !/ravaflow/results/
@@ -38,3 +57,5 @@ data/*
 *.gpkg-shm
 *.gpkg-wal
 *.aux.xml
+
+.cuda-archive/
