@@ -1,0 +1,103 @@
+{
+  "number": 1,
+  "final_run": true,
+  "partial": true,
+  "end_reason": "manual_stop",
+  "time_s": 15479.928711,
+  "last_frame": 131,
+  "reached": false,
+  "params": {
+    "mode": "instant",
+    "solid_fraction": 0.5,
+    "phi": 35.0,
+    "delta": 5.0,
+    "manning": 0.02,
+    "entrainment_log10": -8.491546964543023
+  },
+  "iou_all": 0.3667250979583419,
+  "metrics": {
+    "train": {
+      "tp": 14226,
+      "fp": 8446,
+      "fn": 8546,
+      "tn": 299894,
+      "jaccard": 0.4556986354026523,
+      "precision": 0.627470007057163,
+      "recall": 0.6247145617424907,
+      "f1": 0.626089252706628,
+      "area_model_m2": 20404800.0,
+      "area_obs_m2": 20494800.0,
+      "area_ratio": 0.9956086421921658,
+      "area_diff_m2": -90000.0,
+      "hausdorff_m": 17882.51660141827
+    },
+    "holdout": {
+      "tp": 0,
+      "fp": 0,
+      "fn": 7574,
+      "tn": 93786,
+      "jaccard": 0.0,
+      "precision": NaN,
+      "recall": 0.0,
+      "f1": 0.0,
+      "area_model_m2": 0.0,
+      "area_obs_m2": 6816600.0,
+      "area_ratio": 0.0,
+      "area_diff_m2": -6816600.0,
+      "hausdorff_m": NaN
+    },
+    "all": {
+      "tp": 14226,
+      "fp": 8446,
+      "fn": 16120,
+      "tn": 393680,
+      "jaccard": 0.3667250979583419,
+      "precision": 0.627470007057163,
+      "recall": 0.46879325116984116,
+      "f1": 0.5366479308913954,
+      "area_model_m2": 20404800.0,
+      "area_obs_m2": 27311400.0,
+      "area_ratio": 0.7471165886772556,
+      "area_diff_m2": -6906600.0,
+      "hausdorff_m": 33603.76318211995
+    },
+    "protocol_including_source": {
+      "tp": 15281,
+      "fp": 8480,
+      "fn": 16770,
+      "tn": 393707,
+      "jaccard": 0.37702005872048555,
+      "precision": 0.643112663608434,
+      "recall": 0.4767713955882812,
+      "f1": 0.5475883322582957,
+      "area_model_m2": 21384900.0,
+      "area_obs_m2": 28845900.0,
+      "area_ratio": 0.7413497238775701,
+      "area_diff_m2": -7461000.0,
+      "hausdorff_m": 33603.76318211995
+    }
+  },
+  "holdout_west_of_x": 315855.0,
+  "objective_version": "iou-dynamics-v1",
+  "objective_score": 0.6833625489791709,
+  "dynamics_constraints": [
+    -0.3508067270203137,
+    -0.7064360532213619
+  ],
+  "dynamics_pass": true,
+  "dynamics_quality": 0.8839106478305038,
+  "model_status": "screening_pass",
+  "dynamics": [
+    {
+      "id": "gyirong_proxy_fid3",
+      "arrival_s": 995.026550293,
+      "speed_m_s": 13.716088785166692,
+      "speed_samples": 12,
+      "window_complete": true,
+      "arrival_quality": 0.8099960135742469,
+      "speed_quality": 0.9578252820867607,
+      "pass": true
+    }
+  ],
+  "note": "Przebieg zatrzymany ręcznie przed regułą końca protokołu. hflow_max i vmax_frames odtworzone z klatek co 120 s (komórki >= 0,1 m): to dolne oszacowanie maksimów; IoU jest przybliżone. Dynamika z dynamics.csv (próbki co ~5 s) jest pełna."
+}

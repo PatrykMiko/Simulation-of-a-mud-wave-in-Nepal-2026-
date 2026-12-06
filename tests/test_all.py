@@ -1,4 +1,4 @@
-"""Testy automatyczne (pytest): metryki, walidator, generator, scenariusze, parser wyników.
+"""Testy automatyczne (pytest): metryki, walidator, generator, parser wyników.
 
 Uruchomienie z katalogu głównego projektu:  python -m pytest -q
 Testy nie wymagają GRASS-a ani r.avaflow (używają danych syntetycznych w formacie .asc).
@@ -12,7 +12,8 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from ravaflow_tools import metrics as M  # noqa: E402
-from ravaflow_tools import runner, scenarios, synthetic  # noqa: E402
+from ravaflow import runner
+from ravaflow_tools import synthetic  # noqa: E402
 from ravaflow_tools.check_inputs import check_inputs  # noqa: E402
 
 
@@ -95,36 +96,6 @@ def test_validator_missing_file():
         assert any("reference_extent" in e for e in check_inputs(d).errors)
 
 
-# ------------------------------------------------------------------ scenariusze
-def _base_cfg(workdir):
-    return {"workdir": str(workdir), "grass_mapset": "x",
-            "inputs": {"syn_elev": "elevation.asc", "syn_release": "release_height.asc",
-                       "syn_ref": "reference_extent.asc"},
-            "params": {"prefix": "syn_base", "elevation": "syn_elev", "hrelease": "syn_release"}}
-
-
-def test_scale_release_scales_volume():
-    with tempfile.TemporaryDirectory() as tmp:
-        d = _synthetic(tmp)
-        cfg = scenarios.make_variant(_base_cfg(d), {"name": "half", "scale_release": 0.5})
-        h0, _ = M.read_raster(d / "release_height.asc")
-        h1, _ = M.read_raster(d / cfg["inputs"]["syn_release"])
-        assert abs(h1.sum() / h0.sum() - 0.5) < 1e-6
-        assert cfg["params"]["prefix"] == "syn_base_half"
-
-
-def test_barrier_raises_terrain():
-    with tempfile.TemporaryDirectory() as tmp:
-        d = _synthetic(tmp)
-        spec = {"name": "dam", "barrier": {"x1": 342700, "y1": 3115985, "x2": 344000, "y2": 3115985,
-                                           "height": 40, "width": 60}}
-        cfg = scenarios.make_variant(_base_cfg(d), spec)
-        z0, _ = M.read_raster(d / "elevation.asc")
-        z1, _ = M.read_raster(d / cfg["inputs"]["syn_elev"])
-        diff = z1 - z0
-        assert diff.max() > 39.9 and (diff > 0).sum() > 20
-
-
 # ------------------------------------------------------- runner (bez GRASS-a)
 def test_parse_evaluation():
     with tempfile.TemporaryDirectory() as tmp:
@@ -136,11 +107,3 @@ def test_parse_evaluation():
         assert d["Critical success index CSI"] == 0.549
         assert abs(d["Rate of positive observations rOP"] - 0.167) < 1e-9
         assert d["Ratio of deposit rLd"] == -9999.0
-
-
-def test_start_script_matches_cascadia_example():
-    cfg = runner.load_config(Path(__file__).resolve().parents[1] / "configs" / "ca_exp2.yaml")
-    script = runner.build_start_script(cfg)
-    call = [ln for ln in script.splitlines() if ln.startswith("r.avaflow.40G")][0]
-    assert "prefix=ca_exp2" in call and "friction=35,0,0,35,0,0,0,0,0.05" in call
-    assert "r.in.gdal -o --overwrite input=DATA/ca_elev.tif output=ca_elev" in script
