@@ -3,10 +3,15 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 
 from .automaton import SciddicaSS3
 from .constants import SQRT3
+from .geometry import cell_centres, nearest_hex_cell
+
+DEFAULT_MAP_ORIGIN = (1_489_000.0, 5_205_500.0)
 
 
 def run_headless(
@@ -223,12 +228,16 @@ def hillshade(altitude, side_length, azimuth_deg=315.0, sun_deg=40.0, vert_exag=
 
 def _nice_levels(vmax):
     """Binned colour levels, like the stepped colour bars of the reference."""
-    candidates = np.array([0.05, 0.5, 1, 2, 3, 5, 7.5, 10, 15, 20, 30, 50, 75, 100])
+    candidates = np.array([
+        0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5,
+        1, 2, 3, 5, 7.5, 10, 15, 20, 30, 50, 75, 100,
+    ])
     levels = list(candidates[candidates < vmax])
     above = candidates[candidates >= vmax]
     levels.append(float(above[0]) if above.size else float(vmax) * 1.1)
     if len(levels) < 3:
-        levels = [0.05, max(vmax / 2, 0.1), max(vmax, 0.2)]
+        upper = max(float(vmax), 1.0e-6)
+        levels = [upper / 3, 2 * upper / 3, upper * 1.1]
     return np.array(levels)
 
 
@@ -288,10 +297,10 @@ def plot_summary(
     terrain,
     observed_impact=None,
     observed_deposit=None,
-    origin=(1_489_000.0, 5_205_500.0),
+    origin=DEFAULT_MAP_ORIGIN,
     save: str | None = None,
-    dpi: int = 200,
-    max_pixels: int = 1100,
+    dpi: int = 300,
+    max_pixels: int = 2200,
 ):
     """Two-panel summary (a) maximum flow height, (b) final deposit.
 
@@ -331,7 +340,7 @@ def plot_summary(
     impact_img = _to_image(np.asarray(impact), lookup, 0.0).astype(float)
     deposit_img = _to_image(np.asarray(deposit), lookup, 0.0).astype(float)
 
-    fig = plt.figure(figsize=(5.4, 11.0))
+    fig = plt.figure(figsize=(8.5, 17.0))
     gs = fig.add_gridspec(2, 2, width_ratios=[1.0, 0.045], wspace=0.07, hspace=0.30)
     fmt = FuncFormatter(lambda v, _: f"{v:,.0f}".replace(",", " "))
     land_cmap = plt.get_cmap("Greys").copy()
@@ -342,7 +351,7 @@ def plot_summary(
         if np.nanmin(img) < 0.5 < np.nanmax(img):
             ax.contour(east_img, north_img, img, levels=[0.5], **style)
 
-    def panel(row, field, title, cmap_name, cbar_label):
+    def panel(row, field, title, cmap_name, cbar_label, show_boundaries=False):
         ax = fig.add_subplot(gs[row, 0])
         cax = fig.add_subplot(gs[row, 1])
 
@@ -361,16 +370,17 @@ def plot_summary(
         norm = BoundaryNorm(levels, n)
         shown = np.ma.masked_less(np.minimum(np.nan_to_num(field_img), levels[-1] - 1e-9), levels[0])
         ax.imshow(shown, extent=extent, origin="upper", cmap=cmap, norm=norm,
-                  alpha=0.85, interpolation="nearest", aspect="equal")
+                  alpha=0.92, interpolation="nearest", aspect="equal")
 
         contour_levels = [lv for lv in levels[1:] if lv < vmax]
         if contour_levels:
             ax.contour(east_img, north_img, np.nan_to_num(field_img),
                        levels=contour_levels, colors="k", linewidths=0.4, alpha=0.65)
 
-        outline(ax, release_img, colors="red", linestyles=":", linewidths=1.3)
-        outline(ax, impact_img, colors="red", linestyles="-", linewidths=1.2)
-        outline(ax, deposit_img, colors="gold", linestyles="--", linewidths=1.4)
+        if show_boundaries:
+            outline(ax, release_img, colors="red", linestyles=":", linewidths=0.55, alpha=0.65)
+            outline(ax, impact_img, colors="red", linestyles="-", linewidths=0.65, alpha=0.7)
+            outline(ax, deposit_img, colors="gold", linestyles="--", linewidths=0.7, alpha=0.75)
 
         ax.set_xlim(extent[0], extent[1])
         ax.set_ylim(extent[2], extent[3])
@@ -385,17 +395,153 @@ def plot_summary(
         cb.ax.tick_params(labelsize=7)
         cb.set_label(cbar_label, fontsize=8)
 
-        handles = [
-            Line2D([0], [0], color="red", ls=":", lw=1.3, label="Release area"),
-            Line2D([0], [0], color="red", ls="-", lw=1.2, label=f"{obs_label}: impact area"),
-            Line2D([0], [0], color="gold", ls="--", lw=1.4, label=f"{obs_label}: deposit"),
-        ]
-        ax.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, -0.07),
-                  ncol=3, frameon=False, fontsize=6.5, handlelength=1.8, columnspacing=1.0)
+        if show_boundaries:
+            handles = [
+                Line2D([0], [0], color="red", ls=":", lw=0.55, label="Release area"),
+                Line2D([0], [0], color="red", ls="-", lw=0.65, label=f"{obs_label}: impact area"),
+                Line2D([0], [0], color="gold", ls="--", lw=0.7, label=f"{obs_label}: deposit"),
+            ]
+            ax.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, -0.07),
+                      ncol=3, frameon=False, fontsize=7, handlelength=1.8, columnspacing=1.0)
 
     panel(0, max_thickness, "(a) Maximum flow height", "YlOrBr", "Flow height [m]")
-    panel(1, final_thickness, "(b) Height of final deposit", "Oranges", "Deposit thickness [m]")
+    panel(1, final_thickness, "(b) Height of final deposit", "Oranges", "Deposit thickness [m]",
+          show_boundaries=True)
 
     if save:
         fig.savefig(save, dpi=dpi)        # no bbox_inches="tight": it renders twice
+    return fig
+
+
+def save_height_map(
+    path: str | Path,
+    model: SciddicaSS3,
+    max_thickness: np.ndarray,
+    domain: np.ndarray | None = None,
+    origin: tuple[float, float] = DEFAULT_MAP_ORIGIN,
+) -> Path:
+    """Save simulation height fields and their grid metadata to a compressed NPZ."""
+    target = Path(path)
+    if target.suffix.lower() != ".npz":
+        target = target.with_suffix(".npz")
+    target.parent.mkdir(parents=True, exist_ok=True)
+
+    shape = model.thickness.shape
+    maximum = np.asarray(max_thickness)
+    valid_domain = np.ones(shape, dtype=bool) if domain is None else np.asarray(domain, dtype=bool)
+    if maximum.shape != shape or valid_domain.shape != shape:
+        raise ValueError("height map arrays must match the model grid shape")
+
+    np.savez_compressed(
+        target,
+        format_version=np.array(1, dtype=np.int16),
+        max_thickness=maximum,
+        final_thickness=model.thickness,
+        terrain=model.altitude,
+        domain=valid_domain,
+        cell_size=np.float64(model.params.pc),
+        origin=np.asarray(origin, dtype=np.float64),
+        steps=np.int64(model.steps_completed),
+        time_seconds=np.float64(model.time),
+    )
+    print(f"saved height map data to {target}")
+    return target
+
+
+def inspect_height_map(path: str | Path, max_pixels: int = 1600):
+    """Open the maximum-thickness map; clicking reports that source hex cell."""
+    import matplotlib.pyplot as plt
+    from matplotlib.colors import BoundaryNorm, ListedColormap
+    from matplotlib.cm import ScalarMappable
+
+    target = Path(path)
+    with np.load(target, allow_pickle=False) as saved:
+        required = {
+            "format_version", "max_thickness", "final_thickness", "terrain",
+            "domain", "cell_size", "origin", "steps", "time_seconds",
+        }
+        missing = required.difference(saved.files)
+        if missing:
+            raise ValueError(f"not a SCIDDICA height-map file; missing: {', '.join(sorted(missing))}")
+        if int(saved["format_version"]) != 1:
+            raise ValueError("unsupported height-map format version")
+        maximum = np.array(saved["max_thickness"])
+        final = np.array(saved["final_thickness"])
+        terrain = np.array(saved["terrain"])
+        domain = np.array(saved["domain"], dtype=bool)
+        cell_size = float(saved["cell_size"])
+        origin = tuple(np.asarray(saved["origin"], dtype=float))
+        steps = int(saved["steps"])
+        time_seconds = float(saved["time_seconds"])
+
+    if maximum.ndim != 2 or any(a.shape != maximum.shape for a in (final, terrain, domain)):
+        raise ValueError("height-map arrays must share one two-dimensional shape")
+    if not np.isfinite(cell_size) or cell_size <= 0 or len(origin) != 2:
+        raise ValueError("invalid height-map grid metadata")
+
+    height, width = maximum.shape
+    x, y = cell_centres(height, width, cell_size)
+    extent = (
+        origin[0] + float(x.min()) - cell_size,
+        origin[0] + float(x.max()) + cell_size,
+        origin[1] - float(y.max()) - cell_size,
+        origin[1] - float(y.min()) + cell_size,
+    )
+    lookup = _hex_lookup(maximum.shape, cell_size, origin, extent, max_pixels)
+    east_img, north_img, valid = lookup[3], lookup[4], lookup[2]
+    domain_img = _to_image(domain, lookup, 0).astype(bool) & valid
+    shade = _to_image(hillshade(terrain, cell_size), lookup)
+    background = np.ma.masked_where(~domain_img, 0.3 + 0.7 * shade)
+
+    fig, ax = plt.subplots(figsize=(11, 9))
+    ax.imshow(background, extent=extent, origin="upper", cmap="Greys",
+              vmin=0, vmax=1, interpolation="nearest", aspect="equal")
+    field_img = _to_image(maximum, lookup, 0.0)
+    vmax = float(np.nanmax(field_img)) if np.isfinite(field_img).any() else 0.0
+    levels = _nice_levels(vmax)
+    n_levels = len(levels) - 1
+    cmap = ListedColormap(plt.get_cmap("YlOrBr")(np.linspace(0.25, 0.95, n_levels)))
+    cmap.set_bad((0, 0, 0, 0))
+    norm = BoundaryNorm(levels, n_levels)
+    shown = np.ma.masked_where(
+        ~domain_img | (field_img < levels[0]),
+        np.minimum(np.nan_to_num(field_img), levels[-1] - 1e-9),
+    )
+    ax.imshow(shown, extent=extent, origin="upper", cmap=cmap, norm=norm,
+              alpha=0.92, interpolation="nearest", aspect="equal")
+    fig.colorbar(ScalarMappable(norm=norm, cmap=cmap), ax=ax, shrink=0.75,
+                 label="Maximum mud thickness [m]")
+    ax.set_title("Maximum mud thickness")
+    ax.set_xlim(extent[0], extent[1])
+    ax.set_ylim(extent[2], extent[3])
+    marker, = ax.plot([], [], marker="o", markersize=8, markerfacecolor="none",
+                      markeredgecolor="cyan", markeredgewidth=1.5, linestyle="none")
+
+    fig.suptitle(f"{target.name} | {steps} steps | {time_seconds:g} s")
+    readout = fig.text(0.5, 0.015, "Click a cell to read its values", ha="center", family="monospace")
+
+    def on_click(event):
+        if event.inaxes is not ax or event.xdata is None or event.ydata is None:
+            return
+        q, r = nearest_hex_cell(event.xdata - origin[0], origin[1] - event.ydata, cell_size)
+        if not (0 <= r < height and 0 <= q < width):
+            readout.set_text("Click is outside the grid")
+            fig.canvas.draw_idle()
+            return
+        centre_east = origin[0] + SQRT3 * cell_size * (q + 0.5 * r)
+        centre_north = origin[1] - 1.5 * cell_size * r
+        marker.set_data([centre_east], [centre_north])
+        if not domain[r, q]:
+            readout.set_text(f"q={q}, r={r}: outside terrain domain")
+        else:
+            max_surface = terrain[r, q] + maximum[r, q]
+            readout.set_text(
+                f"q={q}, r={r} | E={centre_east:.2f}, N={centre_north:.2f} | "
+                f"terrain={terrain[r, q]:.4g} m | max mud={maximum[r, q]:.4g} m "
+                f"(maximum surface={max_surface:.4g} m)"
+            )
+        fig.canvas.draw_idle()
+
+    fig.canvas.mpl_connect("button_press_event", on_click)
+    fig.subplots_adjust(bottom=0.13, top=0.9)
     return fig

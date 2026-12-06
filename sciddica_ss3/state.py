@@ -49,24 +49,24 @@ class ModelParameters:
     pt: float = 2.0
     rho: float = 2000.0
 
-    air: MediumParameters = field(default_factory=MediumParameters)
-
-    water: MediumParameters = field(
+    air: MediumParameters = field(
         default_factory=lambda: MediumParameters(
-            adh=0.02,
-            pf=0.05,
-            pmt=2.0,
-            per=0.02,
-            ptd=0.70,
-            ped=0.30,
-            shift_friction=0.10,
+            adh=0.0178475243800661,
+            pf=0.1776125341200473,
+            pmt=1.2799931788014107,
+            per=0.18443789704173827,
+            ptd=0.2134446470962193,
+            ped=0.3028335713167193,
+            shift_friction=0.10535554648742948,
         )
     )
+
+    water: MediumParameters = field(default_factory=MediumParameters)
 
     pml: float = 0.25
     pwr: float = 0.10
     rho_water: float = 1000.0
-    alpha_scale: float = 0.25
+    alpha_scale: float = 0.07245151314959081
 
     def __post_init__(self) -> None:
         if not all(np.isfinite(value) and value > 0 for value in (self.pc, self.pt, self.rho)):

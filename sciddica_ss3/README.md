@@ -1,14 +1,43 @@
 # SCIDDICA-SS3 (`sciddica_ss3`)
 
-Deterministic hexagonal cellular automaton for debris/mud flow simulation (SCIDDICA S3-hex style). The package provides a Python simulator with optional Numba/C++ acceleration, a CLI for synthetic and converted scenarios, conversion helpers for Ravaflow-style rasters, and optimization utilities.
+SCIDDICA-SS3 simulates a moving mud or debris flow over terrain represented by hexagonal cells. At each time step, material can move to neighboring cells, erode soil, and lose momentum; the model records both the current deposit and the maximum thickness reached during the run. The same simulation can be run on a generated example or on terrain converted from raster data.
 
-## Model overview (current implementation)
+The air, water, and momentum defaults use the best local-search values from `results/nepal_main_1/best_parameters.json`. The complete Nepal fit is:
 
-- **Grid/state**: pointy-top hex grid, axial coordinates `(q,r)` stored as `array[r,q]` (6 neighbors). Per-cell state includes `altitude`, `thickness`, `soil_depth`, `kinetic_head`, `momentum_x/y`, `barycentre_x/y` (all `(H,W)`).
-- **Time/updates**: synchronous steps, 1 step = `pt` seconds (default 2.0 s). Closed boundaries by default; explicit absorbing outlet masks for converted open domains.
-- **Dynamics**: mobilization/erosion, momentum-driven fictitious-slope correction, two-phase Minimization Algorithm outflows (inertial then residual on real terrain), shift with air/water kinematics, air-to-water mass loss, composition of retained/incoming mass/energy/momentum/barycentres.
-- **Key parameters/defaults** (code): `ModelParameters(pc=12.0, pt=2.0, rho=2000.0, rho_water=1000.0, pml=0.25, pwr=0.10, alpha_scale=0.25, ...)` with `MediumParameters` for air/water (`adh`, `pf`, `pmt`, `per`, `ptd`, `ped`, `shift_friction`). CLI constructs models with `--alpha-scale` default **0.3** unless overridden.
-- **Diagnostics**: `total_volume()`, `kinetic_energy()`, `total_energy()`, `mass_lost`, `escaped_volume`, `time`/`steps_completed`, `jaccard_fitness(R,S)` (in `scenario.py`). Cells thinner than `MIN_THICKNESS` are cleared; impacted cells typically treated as `thickness > 0.1`/thresholds in tools.
+| Parameter                         |                  Value |
+| --------------------------------- | ---------------------: |
+| `pc` (hex cell side, Nepal scene) |               `45.0` m |
+| `pt` (time per step)              |                `2.0` s |
+| `rho`                             |               `2000.0` |
+| `rho_water`                       |               `1000.0` |
+| `pml`                             |                 `0.25` |
+| `pwr`                             |                  `0.1` |
+| `alpha_scale`                     |  `0.07245151314959081` |
+| Air `adh`                         | `0.0178475243800661` m |
+| Air `pf`                          | `0.1776125341200473` m |
+| Air `pmt`                         | `1.2799931788014107` m |
+| Air `per`                         |  `0.18443789704173827` |
+| Air `ptd`                         |   `0.2134446470962193` |
+| Air `ped`                         |   `0.3028335713167193` |
+| Air `shift_friction`              |  `0.10535554648742948` |
+| Water `adh`                       |                 `0.02` |
+| Water `pf`                        |                 `0.05` |
+| Water `pmt`                       |                  `2.0` |
+| Water `per`                       |                 `0.05` |
+| Water `ptd`                       |                  `0.5` |
+| Water `ped`                       |                  `0.3` |
+| Water `shift_friction`            |                 `0.05` |
+
+For other scenes, `pc` is read from the input metadata. The fitted Nepal run also scales the initial release by `release_scale = 1.0620676931207154`; this is a run setting, not a `ModelParameters` field.
+
+That trial scored `0.7348` and reached the 50,000-step limit without meeting the stability condition; the maximum-thickness example uses the same limit.
+
+## Model overview
+
+- The terrain is a hexagonal grid. Every cell stores terrain height, moving material thickness, erodible soil, and flow momentum.
+- The model updates all cells synchronously. Each step represents `pt` seconds (default `2`).
+- Flow moves between neighboring cells under gravity and momentum, can erode soil, and behaves differently in air and water.
+- Simulation output includes the final deposit and the maximum thickness reached in every cell.
 
 ## Package layout
 
@@ -107,39 +136,44 @@ Entry points:
 
 ### Key options and defaults
 
-| Option | Default | Description |
-|---|---:|---|
-| `source` | *(none)* | Converted SS3 `.npz` or directory; omit for synthetic scenario |
-| `--n INT` | `80` | Synthetic grid size (`n x n`) when no `source` |
-| `--steps INT` | `300` | Steps for `--headless`, `--summary`, and mask-only runs |
-| `--report-every INT` | `50` | Headless progress report interval |
-| `--headless` | off | Run without GUI; periodic text reports |
-| `--save FILE` | *(none)* | Save animation (e.g. `.gif`; other formats may use available writers/ffmpeg) |
-| `--summary FILE.png` | *(none)* | Run `--steps`, track max thickness, save two-panel summary figure |
-| `--mask-out FILE` | *(none)* | Save final mask where `thickness > 0.1` (`.npy` or `.tif/.tiff`) |
-| `--alpha-scale FLOAT` | `0.3` | Momentum/fictitious-slope scaling (`0` disables correction) |
-| `--release-scale F` | *(none)* | Multiply initial debris thickness by `F` (mutually exclusive with `--release-volume`) |
-| `--release-volume M3` | *(none)* | Rescale initial release to target volume in m³ (hex cell area) |
-| `--observed-impact FILE` | *(none)* | Observed impact mask path (parsed; used in plotting/analysis contexts) |
-| `--impact-threshold FLOAT` | `0.05` | Impact thickness threshold (parsed/config value) |
-| `--use-float32` | off | Use float32 persistent state |
-| `--use-numba` | off | Request Numba shift kernels (also `SCIDDICA_USE_NUMBA` env) |
-| `--use-cpp` | off | Request CPU C++ backend (also `SCIDDICA_USE_CPP`; requires `sciddica_ss3_cpp`) |
-| `--optimize` | off | Run Optuna optimization workflow instead of normal simulation |
-| `--optimize-steps INT` | *(auto)* | Steps per trial (default: run to stability) |
-| `--optimize-max-steps INT` | `50000` | Hard cap; reaching it does not imply convergence |
-| `--study-name NAME` | `sciddica_ss3_nepal_peak_v3` | New or compatible Optuna study |
-| `--storage URL` | `journal://sciddica_ss3_nepal_peak_v3.journal` | Optuna storage |
-| `--output-dir DIR` | `best_results_peak_v3` | Calibration comparison maps |
-| `--check-every INT` | `100` | Early-stopping/log interval during optimization |
-| `--trials INT` | `200` | Number of Optuna trials |
-| `--n-jobs INT` | `1` | Parallel Optuna trials |
-| `--cpp-threads INT` | standalone: OpenMP default; calibration: `1` | Native threads per trial |
-| `--data-dir PATH` | *(none)* | Override converted scene directory for optimization |
+| Option                          |                                        Default | Description                                                                                                             |
+| ------------------------------- | ---------------------------------------------: | ----------------------------------------------------------------------------------------------------------------------- |
+| `source`                        |                                       *(none)* | Converted SS3 `.npz` or directory; omit for synthetic scenario                                                          |
+| `--n INT`                       |                                           `80` | Synthetic grid size (`n x n`) when no `source`                                                                          |
+| `--steps INT`                   |                                          `300` | Steps for `--headless`, `--summary`, `--height-map-out`, and mask-only runs                                             |
+| `--report-every INT`            |                                           `50` | Headless progress report interval                                                                                       |
+| `--headless`                    |                                            off | Run without GUI; periodic text reports                                                                                  |
+| `--save FILE`                   |                                       *(none)* | Save animation (e.g. `.gif`; other formats may use available writers/ffmpeg)                                            |
+| `--summary FILE.png`            |                                       *(none)* | Run `--steps`, track max thickness, save two-panel summary figure                                                       |
+| `--height-map-out FILE.npz`     |                                       *(none)* | Run `--steps` and save maximum/final thickness, terrain, and grid metadata                                              |
+| `--inspect-height-map FILE.npz` |                                       *(none)* | Open only the maximum-thickness map; click a hex to read its exact maximum                                              |
+| `--mask-out FILE`               |                                       *(none)* | Save final mask where `thickness > 0.1` (`.npy` or `.tif/.tiff`)                                                        |
+| `--alpha-scale FLOAT`           |                          `0.07245151314959081` | Momentum/fictitious-slope scaling (`0` disables correction)                                                             |
+| `--release-scale F`             |                                       *(none)* | Multiply initial debris thickness by `F`; local Nepal best: `1.0620676931` (mutually exclusive with `--release-volume`) |
+| `--release-volume M3`           |                                       *(none)* | Rescale initial release to target volume in m³ (hex cell area)                                                          |
+| `--observed-impact FILE`        |                                       *(none)* | Observed impact mask path (parsed; used in plotting/analysis contexts)                                                  |
+| `--impact-threshold FLOAT`      |                                         `0.05` | Impact thickness threshold (parsed/config value)                                                                        |
+| `--use-float32`                 |                                            off | Use float32 persistent state                                                                                            |
+| `--use-numba`                   |                                            off | Request Numba shift kernels (also `SCIDDICA_USE_NUMBA` env)                                                             |
+| `--use-cpp`                     |                                            off | Request CPU C++ backend (also `SCIDDICA_USE_CPP`; requires `sciddica_ss3_cpp`)                                          |
+| `--optimize`                    |                                            off | Run Optuna optimization workflow instead of normal simulation                                                           |
+| `--optimize-steps INT`          |                                       *(auto)* | Steps per trial (default: run to stability)                                                                             |
+| `--optimize-max-steps INT`      |                                        `50000` | Hard cap; reaching it does not imply convergence                                                                        |
+| `--study-name NAME`             |                   `sciddica_ss3_nepal_peak_v3` | New or compatible Optuna study                                                                                          |
+| `--storage URL`                 | `journal://sciddica_ss3_nepal_peak_v3.journal` | Optuna storage                                                                                                          |
+| `--output-dir DIR`              |                         `best_results_peak_v3` | Calibration comparison maps                                                                                             |
+| `--check-every INT`             |                                          `100` | Early-stopping/log interval during optimization                                                                         |
+| `--trials INT`                  |                                          `200` | Number of Optuna trials                                                                                                 |
+| `--n-jobs INT`                  |                                            `1` | Parallel Optuna trials                                                                                                  |
+| `--cpp-threads INT`             |   standalone: OpenMP default; calibration: `1` | Native threads per trial                                                                                                |
+| `--data-dir PATH`               |                                       *(none)* | Override converted scene directory for optimization                                                                     |
 
 Behavior notes:
 - `--headless`, `--save`, `--summary`, or `--mask-out` selects a non-interactive matplotlib backend (`Agg`).
 - Default mode (no `--headless/--save/--summary`) opens an animation window.
+- `--height-map-out` tracks the maximum thickness and writes a compressed `.npz`; combine it with `--summary` to save both data and an image.
+- `--inspect-height-map` opens a saved `.npz` without running the simulation and displays only the maximum mud-thickness map. Click a cell to read its coordinates, terrain elevation, maximum mud thickness, and maximum surface elevation. Values come from the simulation grid, not the resampled display image.
+- Interactive inspection requires a graphical desktop session.
 - If only `--mask-out` is provided, the model runs for `--steps` without GUI/text reports and then saves the mask.
 - `--release-scale` and `--release-volume` cannot be combined.
 - `--optimize` runs `sciddica_ss3.optimize.optimize_nepal(...)` and prints best params/value, then exits.
@@ -158,6 +192,22 @@ python -m sciddica_ss3.cli data/nepal_ss3 --save run.gif --steps 500
 python -m sciddica_ss3.cli data/nepal_ss3 --summary summary.png --steps 300
 python -m sciddica_ss3.cli data/nepal_ss3 --mask-out mask.npy --steps 300
 
+# For faster runs, float32 and the C++ backend are recommended. Build the native extension first.
+# Nepal local-search fit: maximum thickness map (plus final deposit), all 50,000 steps
+python -m sciddica_ss3.cli data/nepal_ss3/copernicus \
+  --release-scale 1.0620676931 --summary results/nepal_main_1/max_thickness.png \
+  --height-map-out results/nepal_main_1/heights_50000.npz \
+  --steps 50000 --use-float32 --use-cpp --n-cores 4
+
+# Open only the maximum-thickness map and click a cell to inspect its exact value
+python -m sciddica_ss3.cli \
+  --inspect-height-map results/nepal_main_1/heights_50000.npz
+
+# Nepal local-search fit: animated preview (500 steps)
+python -m sciddica_ss3.cli data/nepal_ss3/copernicus \
+  --release-scale 1.0620676931 --save results/nepal_main_1/simulation.gif \
+  --steps 500 --use-float32 --use-cpp
+
 # Scale release before simulation
 python -m sciddica_ss3.cli data/nepal_ss3 --release-volume 2000000 --headless --steps 300
 python -m sciddica_ss3.cli data/nepal_ss3 --release-scale 1.5 --headless --steps 300
@@ -172,6 +222,7 @@ mud --optimize --data-dir data/nepal_ss3 --trials 20 --n-jobs 4
 - **Console (headless/optimize)**: periodic simulation reports or best optimization result.
 - **Animation** (`--save`): rendered animation file (format depends on path/writer support).
 - **Summary figure** (`--summary`): PNG with terrain/initial and max-thickness overview (`plot_summary`).
+- **Height-map data** (`--height-map-out`): compressed `.npz` with terrain, maximum thickness, final thickness, domain mask, and coordinate metadata; inspect it with `--inspect-height-map`.
 - **Impact mask** (`--mask-out`): boolean mask saved as `.npy` (default) or `.tif/.tiff` (via Pillow), using `thickness > 0.1`.
 
 ## Workflow notes
@@ -323,18 +374,18 @@ and energy histories before accepting a fit. The objective maximizes cumulative
 area IoU (thickness ≥0.1 m at any time, including release) on known reference
 cells. It penalizes false positives but does not fit energy directly.
 
-| Parameter | Search range |
-| --- | --- |
-| `adh` | 0.015–0.025 |
-| `pf` | 0–0.5 |
-| `pmt` | 0–5 |
-| `per` | 0–0.2 |
-| `ptd` | 0.1–0.7 |
-| `ped` | 0–0.5 |
-| `shift_friction` | 0.02–0.3 |
-| `release_scale` | 0.5–2 |
-| `alpha_scale` | 0–2 |
-| `pml`, `pwr` (wet scenes only) | 0–0.5, 0–1 |
+| Parameter                      | Search range |
+| ------------------------------ | ------------ |
+| `adh`                          | 0.015–0.025  |
+| `pf`                           | 0–0.5        |
+| `pmt`                          | 0–5          |
+| `per`                          | 0–0.2        |
+| `ptd`                          | 0.1–0.7      |
+| `ped`                          | 0–0.5        |
+| `shift_friction`               | 0.02–0.3     |
+| `release_scale`                | 0.5–2        |
+| `alpha_scale`                  | 0–2          |
+| `pml`, `pwr` (wet scenes only) | 0–0.5, 0–1   |
 
 Only the lower bound of `alpha_scale` was broadened: the controlled 600-step
 probe improved IoU from 0.184 to 0.326 when it changed from about 0.539 to 0.25.

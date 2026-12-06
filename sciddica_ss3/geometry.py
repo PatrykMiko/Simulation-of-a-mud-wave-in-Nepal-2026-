@@ -64,6 +64,31 @@ def cell_centres(
     return x, y
 
 
+def nearest_hex_cell(x: float, y: float, side_length: float) -> tuple[int, int]:
+    """Return the axial (q, r) cell centre nearest to Cartesian (x, y)."""
+    if not np.isfinite(x) or not np.isfinite(y):
+        raise ValueError("coordinates must be finite")
+    if not np.isfinite(side_length) or side_length <= 0:
+        raise ValueError("side_length must be finite and positive")
+
+    r = y / (1.5 * side_length)
+    q = x / (SQRT3 * side_length) - 0.5 * r
+    cube_q, cube_s, cube_r = q, -q - r, r
+    rounded_q, rounded_s, rounded_r = np.rint(cube_q), np.rint(cube_s), np.rint(cube_r)
+    error_q = abs(rounded_q - cube_q)
+    error_s = abs(rounded_s - cube_s)
+    error_r = abs(rounded_r - cube_r)
+
+    if error_q > error_s and error_q > error_r:
+        rounded_q = -rounded_s - rounded_r
+    elif error_s > error_r:
+        rounded_s = -rounded_q - rounded_r
+    else:
+        rounded_r = -rounded_q - rounded_s
+
+    return int(rounded_q), int(rounded_r)
+
+
 def hex_vertices(
     x: np.ndarray,
     y: np.ndarray,
