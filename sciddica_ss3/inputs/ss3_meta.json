@@ -1,0 +1,23 @@
+{
+  "schema_version": 2,
+  "boundary": "open",
+  "outlet_west_of": 300000,
+  "fill_value": 0,
+  "cellsize": 45.0,
+  "source_cellsize": 30.0,
+  "hex": true,
+  "water_level": null,
+  "meta": {
+    "ncols": 1971,
+    "nrows": 2096,
+    "xll": 298050.0,
+    "yll": 3074550.0,
+    "cellsize": 30.0,
+    "nodata": -9999.0,
+    "hex": true,
+    "xoff": 36321.10543471936,
+    "origin_e": 261728.89456528064,
+    "origin_n": 3137430.0
+  },
+  "source_dir": "data/nepal/derived/v2/copernicus"
+}

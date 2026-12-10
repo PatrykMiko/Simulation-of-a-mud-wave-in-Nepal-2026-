@@ -190,6 +190,7 @@ class TestBackendParity:
     def test_numba_vs_numpy_sanity(self, params, grid_32x32):
         """Sanity check: Numba vs NumPy should match (expected to pass)."""
         altitude, thickness, soil_depth = grid_32x32
+        pytest.importorskip("numba")
         numba_model = SciddicaSS3(
             altitude=altitude.copy(),
             thickness=thickness.copy(),

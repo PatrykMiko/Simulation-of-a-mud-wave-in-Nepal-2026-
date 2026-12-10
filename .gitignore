@@ -12,7 +12,6 @@ build/
 
 # --- ustawienia edytorów ---
 *.egg-info/
-/build/
 /dist/
 .idea/
 .vscode/
@@ -34,13 +33,6 @@ results/
 *.run.log
 *.run.sh
 scenarios_summary.csv
-simulation_of_a_mud_wave_in_nepal_2026.egg-info/dependency_links.txt
-simulation_of_a_mud_wave_in_nepal_2026.egg-info/entry_points.txt
-simulation_of_a_mud_wave_in_nepal_2026.egg-info/PKG-INFO
-simulation_of_a_mud_wave_in_nepal_2026.egg-info/requires.txt
-simulation_of_a_mud_wave_in_nepal_2026.egg-info/SOURCES.txt
-simulation_of_a_mud_wave_in_nepal_2026.egg-info/top_level.txt
-
 
 # Deposited assets and solver sources travel with a normal clone.
 # These repository rules also override common user-level binary exclusions.
@@ -59,3 +51,11 @@ simulation_of_a_mud_wave_in_nepal_2026.egg-info/top_level.txt
 *.aux.xml
 
 .cuda-archive/
+
+# Published SCIDDICA baseline, its exact converted inputs and native frames.
+!/sciddica_ss3/inputs/
+!/sciddica_ss3/inputs/**
+!/sciddica_ss3/results/
+/sciddica_ss3/results/*
+!/sciddica_ss3/results/final_45m_15478s/
+!/sciddica_ss3/results/final_45m_15478s/**

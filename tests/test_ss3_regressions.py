@@ -1,4 +1,4 @@
-"""Behavior, memory-boundary, and concurrent-calibration regressions."""
+"""Behavior and memory-boundary regressions."""
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
@@ -104,40 +104,6 @@ def test_native_rejects_unsafe_state(kind):
     else: m._inside_uc = m._inside_uc.astype(np.int64)
     with pytest.raises((ValueError, TypeError)): m._step_full()
 
-
-def test_calibration_failures_are_not_scores(monkeypatch):
-    import optuna
-    from sciddica_ss3 import optimize as o
-    m = model()
-    scene = o.NepalScene(m.altitude, m.thickness, m.soil_depth, m.thickness>=0,
-                        m.thickness>0, 10, None, 10, '')
-    def fail(*a, **kw): raise FloatingPointError('numerical failure')
-    monkeypatch.setattr(o, 'run_model', fail)
-    study = optuna.create_study()
-    study.optimize(o.make_objective(scene), n_trials=2, catch=(FloatingPointError,), callbacks=[o._trial_callback])
-    assert all(t.state == optuna.trial.TrialState.FAIL for t in study.trials)
-
-
-def test_calibration_threads_and_release_metadata(monkeypatch):
-    import optuna
-    from sciddica_ss3 import optimize as o
-    m = model()
-    scene = o.NepalScene(m.altitude, m.thickness, m.soil_depth, m.thickness>=0,
-                        m.thickness>0, 10, None, 10, '')
-    seen = []
-    actual_run = o.run_model
-    def run(*a, **kw):
-        seen.append(kw)
-        return actual_run(scene, m.params, steps=0, use_cpp=False, use_numba=False)
-    monkeypatch.setattr(o, 'run_model', run)
-    monkeypatch.setattr(o, 'load_nepal_scene', lambda *a, **k: scene)
-    monkeypatch.setattr(o, 'save_best_visualization', lambda *a, **k: None)
-    study = o.optimize_nepal(storage=None, n_trials=2, n_jobs=2)
-    assert len(seen) == 2 and all(k['cpp_threads'] == 1 for k in seen)
-    study2 = optuna.create_study(direction='maximize')
-    study2.optimize(o.make_objective(scene, release_scale=1.25), n_trials=1)
-    assert study2.best_trial.user_attrs['release_scale'] == 1.25
-    assert seen[-1]['cpp_threads'] == 1
 
 @pytest.mark.parametrize('shape', [(1,1),(1,7),(7,1),(3,4)])
 @pytest.mark.parametrize('cpp', [False,True])

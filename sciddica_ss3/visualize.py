@@ -247,7 +247,7 @@ def _outline(ax, tri, mask, **style):
         ax.tricontour(tri, mask.astype(float).ravel(), levels=[0.5], **style)
 
 
-def _hex_lookup(shape, pc, origin, extent, max_pixels=1100):
+def _hex_lookup(shape, pc, origin, extent, max_pixels=1100, *, image_shape=None):
     """For every pixel of a regular north-up image, find the hex cell under it.
 
     Returns (ri, qi, valid, east, north); ri/qi index arrays shaped like the image.
@@ -255,7 +255,9 @@ def _hex_lookup(shape, pc, origin, extent, max_pixels=1100):
     H, W = shape
     e0, e1, n0, n1 = extent
     span_e, span_n = e1 - e0, n1 - n0
-    if span_e >= span_n:
+    if image_shape is not None:
+        nrows, ncols = image_shape
+    elif span_e >= span_n:
         ncols, nrows = max_pixels, max(int(max_pixels * span_n / span_e), 2)
     else:
         nrows, ncols = max_pixels, max(int(max_pixels * span_e / span_n), 2)

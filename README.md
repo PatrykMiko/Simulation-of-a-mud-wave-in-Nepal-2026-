@@ -1,79 +1,55 @@
 # Reconstruction of the 2026 Nepal debris flood
 
-Data and code accompanying the comparison of r.avaflow and SCIDDICA-SS3. The r.avaflow reconstruction starts at the prescribed release area on the Lhende Khola valley floor. Its published observation window extends to **15,480 s (4 h 18 min)** on the **30 m grid**.
+This repository contains the inputs, code and final no-dam reconstructions for SCIDDICA-SS3 and r.avaflow. Both models start from the prescribed release on the Lhende Khola valley floor.
 
-## Where to find the data, code and results
+| Model | Computational grid | Simulated time | IoU on the common 30 m grid | Archived outputs |
+| --- | --- | ---: | ---: | --- |
+| [SCIDDICA-SS3](sciddica_ss3/) | Hexagonal, 45 m side | 15,478 s | 0.651836 | [Metrics](sciddica_ss3/results/final_45m_15478s/metrics.json) · [Extent map](sciddica_ss3/results/final_45m_15478s/extent.png) · [Animation](sciddica_ss3/results/final_45m_15478s/wave.mp4) |
+| [r.avaflow](ravaflow/) | Square, 30 m side | 15,480 s | 0.366725 | [Metrics](ravaflow/results/final_30m_15480s/report.json) · [Extent map](ravaflow/results/final_30m_15480s/zasieg.png) · [Animation](ravaflow/results/final_30m_15480s/fala.mp4) |
 
-| Location | Contents |
+## Shared inputs and evaluation
+
+The [four common GeoTIFFs](data/nepal/derived/v2/copernicus/) contain the Copernicus GLO-30 elevation, initial release thickness, maximum entrainable thickness and mapped inundation extent (EPSG:32645). The source polygon and inundation footprint were digitised from satellite imagery. The entrainable thickness limits of 0.5, 1.5 and 3 m depend on slope. The [source datasets](data/nepal/), [control points](data/calibration/) and [raster utilities](ravaflow_tools/) are included.
+
+We compare the cumulative modelled footprints with the mapped footprint on the same square grid. A cell is inundated if depth reaches 0.10 m in any saved frame. The comparison covers cells with known inundation status outside the release area. For SCIDDICA-SS3, each square-cell centre is assigned the value of its corresponding hexagon. IoU is the area of overlap divided by the area of the union.
+
+## Run SCIDDICA-SS3
+
+Run these commands from the repository root. On Ubuntu 24.04 or Ubuntu under WSL2, install the CPU build tools, Python environment and MP4 encoder once:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y build-essential cmake ninja-build python3-dev python3-venv ffmpeg
+python3 -m venv .venv
+.venv/bin/python -m pip install -e .
+```
+
+The installation builds the bundled [C++ solver](sciddica_ss3/native/) for the local machine. The launcher uses the project environment and requests two CPU threads. The [final parameter file](sciddica_ss3/settings.json) and the [converted hexagonal inputs](sciddica_ss3/inputs/) are included. From a new terminal in the repository root:
+
+```bash
+./sciddica_ss3/run.sh verify   # Check inputs, archived outputs and common-grid IoU
+./sciddica_ss3/run.sh          # Reproduce the final run once
+```
+
+The second command advances 7,739 steps of 2 s and writes the outputs to a new directory under `reruns/`. It prints the output path on startup. The archived run took about 25 minutes for integration on its original machine. Rendering the outputs takes additional time.
+
+### Final SCIDDICA-SS3 outputs
+
+The [final run archive](sciddica_ss3/results/final_45m_15478s/) contains the complete selected reconstruction. Its release multiplier is 1.0620677, giving an initial volume of about 150.4 million m³ on the hexagonal grid. The first wave reached the Gyirong sector after 980 s. The local depth-weighted mean speed over the following minute was 31.96 m/s.
+
+| File | Contents |
 | --- | --- |
-| [ravaflow/](ravaflow/) | Code for one CPU run with the manuscript parameters, including the instrumented build of r.avaflow 4.0G Revision 7. |
-| [Final r.avaflow results](ravaflow/results/final_30m_15480s/) | All outputs from the published run. Start with the [extent map](ravaflow/results/final_30m_15480s/zasieg.png), [maximum-depth map](ravaflow/results/final_30m_15480s/glebokosc.png), [animation](ravaflow/results/final_30m_15480s/fala.mp4) or [numerical report](ravaflow/results/final_30m_15480s/report.json). |
-| [Final parameters and original protocol](ravaflow/results/final_30m_15480s/protocol/) | Exact parameter values, input checksums, evaluation definitions and original environment record. The three historical notes supplied with the run are preserved in `original_notes.zip`. |
-| [Final model inputs](data/nepal/derived/v2/copernicus/) | The four coregistered GeoTIFFs actually used. Grid spacing 30 m, WGS 84 / UTM zone 45N (EPSG:32645). |
-| [Source data](data/nepal/) and [control points](data/calibration/) | Shared terrain, source and mapping layers. The final run selects the Copernicus v2 inputs automatically. |
-| [sciddica_ss3/](sciddica_ss3/) | The separate SCIDDICA-SS3 implementation and its [model guide](sciddica_ss3/README.md). [ravaflow_tools/](ravaflow_tools/) contains shared raster and data-preparation utilities. |
+| `metrics.json`, `dynamics.csv` | Spatial scores, model parameters and diagnostics, plus the Gyirong time series. Use `comparison_square_30m_outside_source.jaccard` for the comparison with r.avaflow. |
+| `extent.png`, `extent_native.png` | Overlap, excess and omission on the common square grid and on the native hexagons, respectively. Both maps exclude the release area. |
+| `max_depth.png`, `max_depth.tif`, `final_depth.tif` | Maximum depth across solver steps and depth at the final step. |
+| `frames.npz`, `wave.mp4` | Sparse depth and speed frames at 120 s intervals plus the final frame, and the rendered animation. |
+| `max_depth_frames.tif`, `max_speed_frames.tif` | Maximum depth and speed across saved frames. |
+| `iou.png`, `iou.csv` | Native-grid IoU through time. This diagnostic uses maxima across solver steps and includes the release area. |
+| `SHA256SUMS` | Checksums for all archived result files. |
 
 ## Run r.avaflow
 
-## SCIDDICA-SS3: CPU i kalibracja
-
-Repozytorium zawiera także model SS3 w Pythonie i opcjonalne rozszerzenie C++.
-Budowa: `pip install -e .`; użycie: `SciddicaSS3(..., use_cpp=True)`.
-Rozszerzenie wymaga przebudowania po zmianach źródeł (ABI 4).
-
-Kalibracja Optuna domyślnie używa jednego wątku C++ na próbę. Równoległość
-ustawia się przez `--n-jobs`; `--cpp-threads` pozwala zmienić liczbę wątków
-wewnątrz próby. Nieudane numerycznie próby otrzymują stan FAIL, a nie wynik 0.
-CUDA nie jest dostępna w tym checkoutcie; tryb budowania AUTO pomija brakujące
-źródła. Szczegóły: `sciddica_ss3/README.md` i `docs/ss3_implementation.md`.
-
-## Szybki start
-
-1. Zainstaluj środowisko (GRASS GIS, r.avaflow 4.0G, pakiety Pythona): `docs/uruchamianie.md`, część 1.
-2. Sprawdź, że wszystko działa: `python -m pytest -q` (testy bez GRASS-a), a potem przebieg na przykładzie
-   Cascadia: `docs/uruchamianie.md`, część 3.
-3. Dla własnych danych: `python -m ravaflow_tools.check_inputs data/nepal --volume ... --cellsize 30`, potem
-   konfiguracja w `configs/` i `python -m ravaflow_tools.runner configs/<plik>.yaml`.
-
-## Protokół porównania obu modeli
-
-Wyniki mają być porównywalne, więc oba modele korzystają z tego samego:
-
-- **danych wejściowych**: to samo NMT (siatka 30 m), ten sam obszar odrywania i objętość, ten sam zasięg
-  rzeczywisty (kontrakt danych: `data/README.md`),
-- **definicji zasięgu modelu**: komórka należy do zasięgu, jeśli maksymalna (w czasie) grubość przepływu jest
-  równa lub większa od progu **0,1 m**,
-- **metryk**: indeks Jaccarda e = |R ∩ S| / |R ∪ S| (iloraz, bez pierwiastka), precision, recall, F1, stosunek
-  pól, odległość Hausdorffa. Kod w `ravaflow_tools/metrics.py`.
-
-## Dla osoby od SS3: jak ocenić wynik swojego modelu naszymi metrykami
-
-Potrzebujesz rastra maksymalnej (w czasie) grubości złoża z SS3, zapisanego w tej samej siatce co dane
-(GeoTIFF albo ESRI ASCII). Jeśli siatki się różnią, funkcja `sample_to_grid` przepróbuje referencję.
-
-```python
-from ravaflow_tools import metrics as M
-
-hmax, meta = M.read_raster("wynik_ss3_maks_grubosc.asc")
-ref, ref_meta = M.read_raster("data/nepal/reference_extent.tif")
-if not M.same_grid(meta, ref_meta):
-    ref = M.sample_to_grid(ref, ref_meta, meta)
-
-obs, valid = M.reference_masks(ref, {**meta, "nodata": ref_meta["nodata"]})
-model = M.model_extent(hmax, meta, threshold=0.1)
-print(M.score(model, obs, valid, meta["cellsize"]))   # jaccard, precision, recall, f1, ...
-```
-
-## Dla osób od danych
-
-Format, jakiego potrzebuje model: `data/README.md`. Zanim wyślesz pliki, sprawdź je walidatorem:
-
-```bash
-git clone https://github.com/PatrykMiko/Simulation-of-a-mud-wave-in-Nepal-2026-.git
-cd Simulation-of-a-mud-wave-in-Nepal-2026-
-```
-
-On Ubuntu 24.04 (including Ubuntu under WSL2 or in a Linux VM), install the system packages once:
+On Ubuntu 24.04 (including WSL2), install GRASS GIS, GDAL and the system Python packages:
 
 ```bash
 sudo apt-get update
@@ -81,27 +57,18 @@ sudo apt-get install -y build-essential grass-core grass-dev libgdal-dev gdal-bi
     python3-numpy python3-scipy python3-rasterio python3-matplotlib python3-pil
 ```
 
-Check the published outputs in a few seconds. This reads the input checksums, all 131 frames, both deposited GeoTIFFs and the Gyirong time series. Expected whole-area IoU: **0.366725**.
-
-
-Instrukcja [przygotowania danych i kalibracji SS3 przez Optuna](sciddica_ss3/README.md#preparing-data-and-running-optuna) opisuje limit kroków, zapis badań oraz `--n-jobs` i `--n-cores`.
-```bash
-./ravaflow/run.sh verify
-```
-
-To repeat the simulation, run:
+From the repository root, use the system Python with these packages:
 
 ```bash
-./ravaflow/run.sh
+RAVAFLOW_PYTHON=/usr/bin/python3 ./ravaflow/run.sh verify
+RAVAFLOW_PYTHON=/usr/bin/python3 ./ravaflow/run.sh
 ```
 
-The command compiles the bundled Rev.7 source with the local GRASS libraries, creates a private GRASS mapset, and runs the fixed configuration once on CPU. Each invocation writes to a new directory under `reruns/` and prints its path. Monitor its `nepal.run.log` or `frames/timeline.csv`. The time in the timeline is simulated time in seconds. Allow space for the GRASS working rasters and native solver exports in addition to the portable results. The solver runs in the foreground. An interrupted repeat starts from the beginning in a new directory.
+The first command verifies the published inputs and outputs. The second compiles the bundled r.avaflow 4.0G Revision 7 source against the local GRASS libraries, creates a private mapset and runs the fixed configuration once on CPU. It prints a new output directory under `reruns/`. Monitor `nepal.run.log` or `frames/timeline.csv` there. Both model launchers run in the foreground. Restarting an interrupted run creates a fresh repeat.
 
-The launcher uses the project’s `.venv/bin/python` if present or the system `/usr/bin/python3` on a fresh checkout. To select the system installation explicitly, use `RAVAFLOW_PYTHON=/usr/bin/python3 ./ravaflow/run.sh`.
+### Final r.avaflow outputs
 
-## Reconstruction and evaluation
-
-The pre-event terrain comes from Copernicus GLO-30. The mapped inundation and source polygon were digitised from satellite imagery. The four input rasters specify elevation, initial release thickness, maximum entrainable thickness and mapped inundation. Outside the mapped domain the solver extends the nearest valid elevation. Evaluation includes cells of known inundation status outside the release polygon. The erosion limits of 0.5, 1.5 and 3 m are slope-based assumptions. The prescribed release volume of **140 million m³** refers to the modelled mixture on the valley floor.
+The [final archive](ravaflow/results/final_30m_15480s/) contains the reference frames, maps, animation, metrics and [original protocol](ravaflow/results/final_30m_15480s/protocol/). The three historical notes supplied with the run are preserved in `original_notes.zip`.
 
 The source is released instantaneously, with equal volumes of solids and water. Phase densities are 2,700 and 1,000 kg/m³. The solid internal and basal friction angles are 35° and 5°, respectively. Water-phase Manning roughness is 0.020 s m⁻¹ᐟ³, the base-10 logarithm of the entrainment coefficient is −8.491546964543023, and the erodible bed has a solid volume fraction of 0.65. The run reads its [parameter file](ravaflow/results/final_30m_15480s/protocol/params.json) directly.
 

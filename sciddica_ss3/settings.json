@@ -1,0 +1,69 @@
+{
+  "model_parameters": {
+    "pc": 45.0,
+    "pt": 2.0,
+    "rho": 2000.0,
+    "air": {
+      "adh": 0.0178475243800661,
+      "pf": 0.1776125341200473,
+      "pmt": 1.2799931788014107,
+      "per": 0.18443789704173827,
+      "ptd": 0.2134446470962193,
+      "ped": 0.3028335713167193,
+      "shift_friction": 0.09
+    },
+    "water": {
+      "adh": 0.02,
+      "pf": 0.05,
+      "pmt": 2.0,
+      "per": 0.05,
+      "ptd": 0.5,
+      "ped": 0.3,
+      "shift_friction": 0.05
+    },
+    "pml": 0.25,
+    "pwr": 0.1,
+    "rho_water": 1000.0,
+    "alpha_scale": 0.11
+  },
+  "release_scale": 1.0620676931207154,
+  "simulated_time_s": 15478.0,
+  "objective": {
+    "version": "ss3-gyirong-arrival3-speed2",
+    "crs": "EPSG:32645",
+    "sample_interval_s": 5.0,
+    "wet_depth_m": 1.0,
+    "min_wet_cells": 3,
+    "speed_window_s": 60.0,
+    "min_speed_samples": 6,
+    "points": [
+      {
+        "id": "gyirong_proxy_fid3",
+        "x": 340923.538839214,
+        "y": 3129063.230580393,
+        "radius_m": 200.0,
+        "speed_target_m_s": 22.0,
+        "speed_tolerance_factor": 2.0,
+        "arrival_target_s": 350.0,
+        "arrival_tolerance_factor": 3.0,
+        "location_basis": "Existing fid3 at 28.2779807124 N, 85.3780340267 E, Gyirong/Rasuwagadhi sector; spatial proxy, not a surveyed velocity section.",
+        "speed_basis": "Yin et al., DOI 10.16031/j.cghc.202610008: mean arrival speed about 22 m/s at Gyirong. Our local, depth-weighted mean phase speed over the first 60 s is an operational proxy, not an identical observable.",
+        "arrival_basis": "Li et al., DOI 10.1007/s11629-026-1482-y: 14.2 km along Lende in about 350 s. Repository river-axis chainage from projected source centroid to fid3 is about 13.46 km. Model t=0 is source release in the valley; correspondence is approximate.",
+        "uncertainty_basis": "SCIDDICA screening choices: arrival within a factor of three and local speed within a factor of two of the reference values. These are not measurement confidence intervals."
+      }
+    ],
+    "references": [
+      "https://www.zgdzzhyfzxb.com/en/article/doi/10.16031/j.cghc.202610008?viewType=HTML",
+      "https://jms.imde.ac.cn/en/article/doi/10.1007/s11629-026-1482-y?viewType=HTML"
+    ],
+    "excluded": "67 m/s concerns the avalanche impact, outside our simulated stage. Unlocated bend speed, run-up and whole-cascade travel time are not calibration targets. The separate 36.2 m/s gorge estimate is context, not a second independent observation."
+  },
+  "input_sha256": {
+    "sciddica_ss3/inputs/ss3_arrays.npz": "e9d379c858e1a34bccfd811a87ebc0a32df0cdaf9ae592fccf9e7b547e8eb391",
+    "sciddica_ss3/inputs/ss3_meta.json": "9fe8b652225b90c585b5e0eff0d6b672826b1c74e7295625fb4a837a226841f8",
+    "data/nepal/derived/v2/copernicus/elevation.tif": "91572b6ea558d3d85f319b1c074cae476ea72a086bc56dc9d17bc26498ec84a1",
+    "data/nepal/derived/v2/copernicus/entrainment_height.tif": "8c73ce90ede9316140e164bd21845442cfacd1811b1db1b14529335ca2c1b2aa",
+    "data/nepal/derived/v2/copernicus/reference_extent.tif": "d813cb1526f8239b264e6037a34c5ef72bbf67594d468b305cdc33c3d78c2a44",
+    "data/nepal/derived/v2/copernicus/release_height.tif": "587ef153e2446694066d0819e7092543ff4f9abf5df182cede1905fecb2ad9a6"
+  }
+}
