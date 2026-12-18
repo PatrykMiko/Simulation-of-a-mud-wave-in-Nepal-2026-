@@ -1,6 +1,6 @@
 # Reconstructing the 2026 Nepal debris flood with r.avaflow and modified SCIDDICA-SS3
 
-This repository contains the inputs, code and no-dam reconstructions for SCIDDICA-SS3 and r.avaflow. Both models start from the prescribed release on the Lhende Khola valley floor. This snapshot covers the two baseline reconstructions. The check dam scenarios and a full comparison with the transfer limiter disabled are outside its scope.
+This repository contains the model code, shared inputs and two archived reconstructions without dams. Both models start from the prescribed release on the Lhende Khola valley floor. The [transfer limiter experiment](#reproduce-the-transfer-limiter-experiment) compares two SCIDDICA-SS3 runs with the same parameters. The [check dam scenarios](#check-dam-terrain-inputs) currently include terrain inputs only.
 
 | Model | Computational grid | Simulated time | IoU on the common 30 m grid | Archived outputs |
 | --- | --- | ---: | ---: | --- |
@@ -42,6 +42,16 @@ Optional input regeneration requires `.venv/bin/python -m pip install -e ".[prep
 
 We compare the cumulative modelled footprints with the mapped footprint on the same square grid. A cell is inundated if depth reaches 0.10 m in any saved frame. The comparison covers cells with known inundation status outside the release area. For SCIDDICA-SS3, each square-cell centre is assigned the value of its corresponding hexagon. A mapped cell outside the hexagonal domain counts as missed. IoU is the area of overlap divided by the area of the union. Brief inundation between frames can be missed. These scores describe the specified time windows and do not establish that the flows had stabilised.
 
+## Check dam terrain inputs
+
+The [Copernicus scenario directory](data/nepal/dams/copernicus/) contains 21 elevation rasters on the same 30 m grid. `S0.tif` is the unmodified terrain. Each of the ten configurations S1–S10 has a 10 m and a 12 m version. The heights refer to the dam crest above the local channel bed.
+
+- [Scenario inventory](data/nepal/dams/copernicus/scenariusze.csv) lists the dam IDs, counts by reach and raster names for each configuration.
+- [GeoPackage](data/nepal/dams/copernicus/zapory_obszary.gpkg) contains the dam axes, river centreline, release area, reach boundaries and evaluation polygons, including Gyirong–Rasuwagadhi.
+- [Terrain generator](ravaflow_tools/make_dam_terrains.py) uses the optional preparation dependencies. Regenerating the maps replaces files in the scenario directory.
+
+Run `.venv/bin/python -m pytest -q tests/test_dam_inputs.py` to check the inventory, grid alignment and elevation changes. The model launchers below reproduce the no-dam runs only. Results for the 20 dam scenarios are pending.
+
 ## Run SCIDDICA-SS3
 
 After the setup above, run the selected [C++ solver](sciddica_ss3/native/) configuration once on CPU.
@@ -54,7 +64,7 @@ The launcher converts the four shared rasters to a temporary hexagonal grid with
 
 ### Selected SCIDDICA-SS3 reconstruction
 
-[settings.json](sciddica_ss3/settings.json) contains the complete configuration of trial 1, the highest-scoring eligible full run on this grid. The release multiplier of 1.074963878 gives an initial volume of approximately 150.386 million m³. The solver advances 20,637 steps of 0.75 s to 15,477.75 s. This is the comparison horizon. The flow may still be moving at the end of the run.
+[settings.json](sciddica_ss3/settings.json) contains the selected model parameters and the Gyirong evaluation criteria. The release multiplier of 1.074963878 gives an initial volume of approximately 150.386 million m³. The solver advances 20,637 steps of 0.75 s to 15,477.75 s. This is the comparison horizon. The flow may still be moving at the end of the run.
 
 This implementation limits transfers in both redistribution passes to reduce rapid exchanges between neighbouring cells. For each requested transfer, the limiter divides the positive driving height difference by the sum of proposed outflow from the donor and proposed inflow to the receiver, capping the factor at one. The donor retains the rejected material. The first pass accounts for momentum and the second uses the intermediate surface. The limiter imposes no absolute depth cap.
 
@@ -70,6 +80,22 @@ The common-grid IoU is **0.617890** using saved frames at 120 s intervals plus t
 | `iou_common.png`, `iou_common.csv` | Cumulative IoU on the common grid, excluding the release area. |
 | `iou.png`, `iou.csv` | Native-grid diagnostic using all solver steps and including the release area. |
 | `SHA256SUMS` | Checksums for the archived result files. |
+
+### Reproduce the transfer limiter experiment
+
+The [experiment script](sciddica_ss3/limiter_experiment.py) uses the selected Nepal settings for both runs. The control disables only `limit_transfers` in the two redistribution passes. It uses the same 20,637 steps and release volume without further calibration. Run these commands from the repository root after installing the solver. Use a fresh directory for each pair.
+
+```bash
+mkdir -p reruns
+experiment=$(mktemp -d reruns/limiter-XXXXXXXX)
+.venv/bin/python -m sciddica_ss3.limiter_experiment on "$experiment"
+.venv/bin/python -m sciddica_ss3.limiter_experiment off "$experiment"
+.venv/bin/python -m sciddica_ss3.limiter_experiment compare "$experiment"
+```
+
+The `on` and `off` runs save separate settings, frames and diagnostics. The `compare` command checks the pair, runs the flat-bed tests and writes three files to the new experiment directory. The archived [summary](sciddica_ss3/experiments/transfer_limiter/comparison.json), [IoU time series](sciddica_ss3/experiments/transfer_limiter/iou.csv) and [comparison plot](sciddica_ss3/experiments/transfer_limiter/limiter_comparison.png) are available without rerunning the solver. The CSV uses the common 30 m grid and excludes the source. The JSON also reports IoU using every solver step and the largest separation between odd and even thickness ranges in any five-state window. The latter is a local oscillation diagnostic in metres. The comparison measures sensitivity to the limiter at the chosen parameter values.
+
+The paired runs gave IoU scores of **0.311658 without** and **0.617890 with** the limiter. Excess inundation decreased from 53.6301 to 14.4936 km². The control produced severe thickness oscillations and a local speed of 319.41 m/s at Gyirong. Treat these extremes as numerical diagnostics. Release thickness is scaled in double precision before storage in single precision to reproduce the archived initial state.
 
 ## Run r.avaflow
 

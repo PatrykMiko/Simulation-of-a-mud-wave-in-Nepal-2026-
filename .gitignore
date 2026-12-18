@@ -24,6 +24,10 @@ htmlcov/
 /r.avaflow.40G/
 /*.pdf
 
+# Keep the working manuscript and local submission files private.
+/Reconstructing_the_2026_Nepal_Debris_Flood*/
+/Reconstructing_the_2026_Nepal_Debris_Flood*.zip
+
 # Scratch runs and generated GIS sidecars
 /reruns/
 /calibration_runs/
@@ -48,6 +52,7 @@ scenarios_summary.csv
 !/data/nepal/**/*.tif
 !/data/nepal/**/*.gpkg
 !/data/nepal/**/*.json
+!/data/nepal/dams/*/scenariusze.csv
 !/data/calibration/*.gpkg
 /data/nepal/debug/
 /data/nepal/derived/*

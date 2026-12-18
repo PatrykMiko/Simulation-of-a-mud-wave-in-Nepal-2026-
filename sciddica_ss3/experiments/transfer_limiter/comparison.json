@@ -1,0 +1,166 @@
+{
+  "simulated_time_s": 15477.75,
+  "step_s": 0.75,
+  "threshold_m": 0.1,
+  "frame_interval_s": 120,
+  "off": {
+    "limit_transfers": false,
+    "saved_frames": {
+      "iou": 0.31165841996997834,
+      "overlap_km2": 25.2261,
+      "excess_km2": 53.6301,
+      "missed_km2": 2.0853
+    },
+    "all_steps": {
+      "iou": 0.1903663526261871,
+      "overlap_km2": 27.260099999999998,
+      "excess_km2": 115.88669999999999,
+      "missed_km2": 0.0513
+    },
+    "flat_bed": {
+      "pair_receiver_m": [
+        0.0,
+        99.98215247561994,
+        0.0178475243800591,
+        99.98215247561994,
+        0.0178475243800591,
+        99.98215247561994,
+        0.0178475243800591,
+        99.98215247561994,
+        0.0178475243800591,
+        99.98215247561994,
+        0.0178475243800591
+      ],
+      "ring_receiver_m": [
+        0.0,
+        599.8929148537196,
+        0.017847524380044888,
+        477.68893094773466,
+        57.97086853645316,
+        201.31625884226693,
+        96.84805447168392,
+        67.00422209285236,
+        49.20008742880505,
+        374.0025969237926,
+        47.859245227536874
+      ]
+    },
+    "gyirong": {
+      "id": "gyirong_proxy_fid3",
+      "arrival_s": 410.25,
+      "speed_m_s": 319.4126594843056,
+      "speed_samples": 13,
+      "window_complete": true,
+      "arrival_quality": 0.989603234381118,
+      "speed_quality": 0.0005819035649546558,
+      "pass": false
+    },
+    "largest_five_step_alternation": {
+      "gap_m": 1445.1041259765625,
+      "end_s": 262.5,
+      "row": 97,
+      "col": 2576,
+      "depths_m": [
+        0.02099609375,
+        1445.1256103515625,
+        0.02145911566913128,
+        1471.3267822265625,
+        0.02145911566913128
+      ]
+    },
+    "max_depth_outside_release_m": 3274.684326171875,
+    "volume_balance": {
+      "initial_m3": 150386053.16749513,
+      "eroded_m3": 269803000.5444305,
+      "remaining_m3": 15909783.92425105,
+      "escaped_m3": 404280601.68257415,
+      "water_loss_m3": 0.0,
+      "residual_m3": 1331.8948996067047
+    }
+  },
+  "on": {
+    "limit_transfers": true,
+    "saved_frames": {
+      "iou": 0.6178902045209903,
+      "overlap_km2": 25.8309,
+      "excess_km2": 14.493599999999999,
+      "missed_km2": 1.4805
+    },
+    "all_steps": {
+      "iou": 0.596821756225426,
+      "overlap_km2": 26.229599999999998,
+      "excess_km2": 16.6374,
+      "missed_km2": 1.0817999999999999
+    },
+    "flat_bed": {
+      "pair_receiver_m": [
+        0.0,
+        50.0,
+        50.0,
+        50.0,
+        50.0,
+        50.0,
+        50.0,
+        50.0,
+        50.0,
+        50.0,
+        50.0
+      ],
+      "ring_receiver_m": [
+        0.0,
+        85.71428571428572,
+        85.11782262194657,
+        85.16916666054834,
+        85.20282939407141,
+        85.10785127148634,
+        84.92244265204104,
+        85.1457237213308,
+        85.5776905217945,
+        85.50055308880297,
+        85.32930056967788
+      ]
+    },
+    "gyirong": {
+      "id": "gyirong_proxy_fid3",
+      "arrival_s": 880.5,
+      "speed_m_s": 38.7518942766599,
+      "speed_samples": 13,
+      "window_complete": true,
+      "arrival_quality": 0.7028668429778514,
+      "speed_quality": 0.7163752532263288,
+      "pass": true
+    },
+    "matches_archived_arrays": {
+      "frame_times": true,
+      "frame_indices": true,
+      "frame_offsets": true,
+      "frame_speed": true,
+      "frame_depth": true,
+      "max_thickness": true,
+      "final_thickness": true,
+      "dynamics": true
+    },
+    "largest_five_step_alternation": {
+      "gap_m": 25.379657745361328,
+      "end_s": 745.5,
+      "row": 103,
+      "col": 2539,
+      "depths_m": [
+        34.39187240600586,
+        61.56574630737305,
+        36.18608856201172,
+        64.60714721679688,
+        31.696941375732422
+      ]
+    },
+    "max_depth_outside_release_m": 215.33984375,
+    "volume_balance": {
+      "initial_m3": 150386053.16749513,
+      "eroded_m3": 93082338.81048337,
+      "remaining_m3": 208739752.4896098,
+      "escaped_m3": 34728620.86375952,
+      "water_loss_m3": 0.0,
+      "residual_m3": -18.624609172344208
+    }
+  }
+}

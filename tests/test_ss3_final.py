@@ -56,6 +56,12 @@ def test_first_wave_matches_selected_run(reconstruction, tmp_path):
     balance = result["volume_balance"]
     assert abs(balance["residual_m3"]) < 1e-5 * balance["initial_m3"]
     with np.load(g.ARCHIVE / "frames.npz") as saved, np.load(tmp_path / "frames.npz") as replay:
+        # A float32 release multiplier changes hundreds of initial depths by
+        # one rounding unit and measurably changes the later dynamics.
+        first = saved["frame_offsets"][1]
+        assert replay["frame_offsets"][1] == first
+        for field in ("frame_indices", "frame_depth"):
+            np.testing.assert_array_equal(replay[field][:first], saved[field][:first])
         n = len(replay["frame_times"])
         np.testing.assert_array_equal(replay["frame_times"], saved["frame_times"][:n])
         stop = saved["frame_offsets"][n]

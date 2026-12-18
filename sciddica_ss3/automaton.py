@@ -474,7 +474,9 @@ class SciddicaSS3:
             raise ValueError("scale factor must be finite and non-negative")
 
         old = self.state.thickness
-        new = (old * factor).astype(self._dtype)
+        # Match the archived release regardless of NumPy's scalar promotion
+        # rules. Round the product to the solver precision only after scaling.
+        new = np.multiply(old, factor, dtype=np.float64).astype(self._dtype, copy=False)
         if keep_surface:
             self.state.altitude = (self.state.altitude + old - new).astype(self._dtype)
         self.state.thickness = new
