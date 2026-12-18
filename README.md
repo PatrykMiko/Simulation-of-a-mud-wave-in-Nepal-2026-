@@ -52,6 +52,17 @@ The [Copernicus scenario directory](data/nepal/dams/copernicus/) contains 21 ele
 
 Run `.venv/bin/python -m pytest -q tests/test_dam_inputs.py` to check the inventory, grid alignment and elevation changes. The model launchers below reproduce the no-dam runs only. Results for the 20 dam scenarios are pending.
 
+### Before running the 20 check dam scenarios
+
+The existing tests cover the square rasters. The following tasks are still open for SCIDDICA-SS3.
+
+- [ ] Restore each crest on the native hexagonal grid after terrain interpolation. Verify the prescribed crest elevation and continuity between both banks for every dam. In a preliminary check of `S1_12m.tif`, interpolation lowered one crest cell by about 0.86 m.
+- [ ] Set `soil_depth = 0` on the dam cells after conversion. Keep them in the flow domain so debris can overtop the crest. Test that erosion cannot lower the barrier and that the bed outside the dam mask is unchanged.
+- [ ] Add a scenario launcher with separate output directories. Verify that S0 reproduces the archived no-dam run. Keep the [calibrated settings](sciddica_ss3/settings.json), release, outlet and transfer limiter fixed across all runs. Use 900 m² hexagons and 20,637 steps of 0.75 s (15,477.75 s), with infiltration disabled.
+- [ ] Compare maximum thickness over **every solver step** for S0 and all dam runs. Use `max_depth.tif` on the common 30 m grid, exclude the release area and apply the 0.10 m threshold. Reserve `max_depth_frames.tif` for the comparison with r.avaflow.
+- [ ] Report areas spared and newly inundated relative to S0, and map changes in maximum depth by reach, including the common reach below B3. For each crest height, rank configurations by area spared minus area newly inundated, separately for the whole valley and the Gyirong–Rasuwagadhi crossing polygon.
+- [ ] Calculate additional upstream retention from final thickness on the native hexagons. For each scenario, sum thickness times cell area upstream of its downstream-most dam and subtract the S0 volume over the same area.
+
 ## Run SCIDDICA-SS3
 
 After the setup above, run the selected [C++ solver](sciddica_ss3/native/) configuration once on CPU.
