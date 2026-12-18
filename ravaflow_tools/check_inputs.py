@@ -1,7 +1,7 @@
 """Walidator danych wejściowych (kontrakt danych projektu).
 
 Użycie:
-    python -m ravaflow_tools.check_inputs data/nepal --volume 200e6 --cellsize 30 --epsg 32645
+    python -m ravaflow_tools.check_inputs data/nepal/derived/v2/copernicus --volume 140e6 --cellsize 30 --epsg 32645
 
 Sprawdza: obecność plików, identyczną siatkę, układ współrzędnych (GeoTIFF),
 brak wartości brakujących w elevation i release_height, release_height = 0 poza

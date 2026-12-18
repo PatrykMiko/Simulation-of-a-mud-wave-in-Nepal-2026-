@@ -8,6 +8,10 @@ version = "0.1.0"
 requires-python = ">=3.11"
 dependencies = ["numpy>=1.26", "scipy", "rasterio", "matplotlib>=3.8", "pillow"]
 
+[project.optional-dependencies]
+test = ["pytest"]
+preparation = ["geopandas"]
+
 [tool.scikit-build]
 cmake.version = ">=3.18"
 cmake.source-dir = "sciddica_ss3"

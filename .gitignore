@@ -1,61 +1,67 @@
+# Local environments, credentials and build products
 .venv*/
 venv/
+.env
+.env.*
+!.env.example
 __pycache__/
 *.py[cod]
+*.so
+*.egg-info/
+build/
+/dist/
+uv.lock
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
 .coverage*
 htmlcov/
-uv.lock
-build/
-
-# --- ustawienia edytorów ---
-*.egg-info/
-/dist/
 .idea/
 .vscode/
 .DS_Store
 /.local-tools/
+.cuda-archive/
 /r.avaflow.40G/
+/*.pdf
+
+# Scratch runs and generated GIS sidecars
 /reruns/
 /calibration_runs/
 /wyniki/
 /wyniki_final/
-data/*
-!data/nepal
-!data/calibration
-
-# --- wyniki i pliki generowane przy przebiegach ---
 *_results/
 results/
 *_score/
 *.run.log
 *.run.sh
 scenarios_summary.csv
+*.gpkg-shm
+*.gpkg-wal
+*.gpkg-journal
+*.aux.xml
 
-# Deposited assets and solver sources travel with a normal clone.
-# These repository rules also override common user-level binary exclusions.
-!/ravaflow/results/
-!/ravaflow/results/**
-!/ravaflow/vendor/
-!/ravaflow/vendor/r.avaflow.40G-rev7.zip
+# Shared model inputs, reference data and archived upstream source
+/data/*
+!/data/nepal/
+!/data/calibration/
 !/data/nepal/**/
 !/data/nepal/**/*.tif
 !/data/nepal/**/*.gpkg
 !/data/nepal/**/*.json
 !/data/calibration/*.gpkg
 /data/nepal/debug/
-*.gpkg-shm
-*.gpkg-wal
-*.aux.xml
+/data/nepal/derived/*
+!/data/nepal/derived/v2/
+/data/nepal/*/dem_original_stary.tif
+!/ravaflow/vendor/
+!/ravaflow/vendor/r.avaflow.40G-rev7.zip
 
-.cuda-archive/
-
-# Published SCIDDICA baseline, its exact converted inputs and native frames.
-!/sciddica_ss3/inputs/
-!/sciddica_ss3/inputs/**
+# Include only the two published reconstructions
+!/ravaflow/results/
+/ravaflow/results/*
+!/ravaflow/results/final_30m_15480s/
+!/ravaflow/results/final_30m_15480s/**
 !/sciddica_ss3/results/
 /sciddica_ss3/results/*
-!/sciddica_ss3/results/final_45m_15478s/
-!/sciddica_ss3/results/final_45m_15478s/**
+!/sciddica_ss3/results/calibrated_30m_eq/
+!/sciddica_ss3/results/calibrated_30m_eq/**

@@ -39,6 +39,7 @@ class SciddicaSS3:
         use_cpp: bool | None = None,
         cpp_threads: int | None = None,
         *,
+        compact: bool = False,
         domain: np.ndarray | None = None,
         outlet: np.ndarray | None = None,
     ) -> None:
@@ -46,6 +47,13 @@ class SciddicaSS3:
         self.use_float32 = bool(use_float32)
         self.use_numba = resolve_numba_flag(use_numba)
         self.use_cpp = resolve_cpp_flag(use_cpp)
+        self._active = None
+        self.active_indices = None
+        if compact:
+            if not self.use_cpp:
+                raise ValueError("compact mode requires the native backend")
+            from sciddica_ss3_cpp import ActiveSet
+            self._active = ActiveSet()
         if cpp_threads is not None and (isinstance(cpp_threads, bool) or not isinstance(cpp_threads, int) or cpp_threads < 1):
             raise ValueError("cpp_threads must be a positive integer or None")
         self.cpp_threads = cpp_threads
@@ -290,6 +298,7 @@ class SciddicaSS3:
         friction: np.ndarray,
         barycentre_x: np.ndarray | None = None,
         barycentre_y: np.ndarray | None = None,
+        correction: np.ndarray | None = None,
     ) -> OutflowPhase:
         """Apply SS2 shifting and the SS3 air–water matter-loss rule."""
         st = self.state
@@ -314,6 +323,25 @@ class SciddicaSS3:
             neighbour_submerged,
             self.params,
         )
+
+        if self.params.limit_transfers:
+            # Use frozen totals so all donors see the same incoming load.
+            # The first pass has a directional bias, the second uses the
+            # actual intermediate surface. Reject whole requests, preserving
+            # the split between shifted and retained material.
+            incoming = np.zeros_like(kinetic_head)
+            for d, (dq, dr) in enumerate(NEIGHBOUR_OFFSETS):
+                incoming += shifted(received[d], -dq, -dr, 0.0)
+            jump = external.sum(axis=0) + neighbour_stack(incoming, fill_value=0.0)
+            drop = source_surface_for_shift - neighbour_surface_for_shift
+            if correction is not None:
+                drop -= correction
+            scale = np.ones_like(external)
+            np.divide(np.maximum(drop, 0.0), jump, out=scale,
+                      where=(external > 0) & (jump > drop))
+            requested = requested * scale
+            external *= scale
+            received *= scale
 
         (
             _adh,
@@ -416,7 +444,7 @@ class SciddicaSS3:
             incoming_bx_mass,
             incoming_by_mass,
         )
-    
+
 
     def scale_release(
         self,
@@ -451,7 +479,7 @@ class SciddicaSS3:
             self.state.altitude = (self.state.altitude + old - new).astype(self._dtype)
         self.state.thickness = new
         return float(factor)
-    
+
 
     def _record_impact(self) -> None:
         """Extend the maximum impact mask with the currently impacted cells."""
@@ -474,6 +502,12 @@ class SciddicaSS3:
 
     def step(self) -> None:
         """Advance one step, computing only on a window around the debris."""
+        if self._active is not None:
+            self._step_full()
+            self._drain_outlets()
+            cells = self.active_indices
+            self._max_impact_mask.ravel()[cells] |= self.thickness.ravel()[cells] > IMPACT_THRESHOLD
+            return
         full_state = self.state
         full_inside = self._inside
         full_inside_uc = self._inside_uc
@@ -562,7 +596,11 @@ class SciddicaSS3:
                 water_level,
                 1 if self.water_level is not None else 0,
                 0 if self.cpp_threads is None else self.cpp_threads,
+                p.limit_transfers,
+                self._active,
             )
+            if self._active is not None:
+                self.active_indices = self._active.indices()
             self.mass_lost += float(mass_lost)
             self.time += p.pt
             self.steps_completed += 1
@@ -619,6 +657,7 @@ class SciddicaSS3:
             kinetic_head=kh,
             source_surface_for_shift=bed_surface,
             neighbour_surface_for_shift=neighbour_bed_surface,
+            correction=correction,
             submerged=submerged,
             neighbour_submerged=sub_nb,
             friction=friction,
@@ -869,7 +908,7 @@ class SciddicaSS3:
             py += internal_momentum * DIRECTION_Y[direction]
 
         return px, py
-    
+
     def run(self, steps: int, callback=None, progress: bool = True) -> None:
         """Run a number of transitions, optionally calling callback(model, i).
 
@@ -896,8 +935,10 @@ class SciddicaSS3:
     def _assert_finite_state(self) -> None:
         """Fail early if state substates contain invalid numerical values."""
         for name, value in vars(self.state).items():
+            if self.active_indices is not None:
+                value = value.ravel()[self.active_indices]
             if not np.all(np.isfinite(value)):
                 raise FloatingPointError(f"Non-finite values in state substate {name}")
 
-        if np.any(self.state.thickness < -self._eps) or np.any(self.state.soil_depth < -self._eps):
-            raise FloatingPointError("Negative thickness or soil depth detected")
+            if name in ("thickness", "soil_depth") and np.any(value < -self._eps):
+                raise FloatingPointError("Negative thickness or soil depth detected")

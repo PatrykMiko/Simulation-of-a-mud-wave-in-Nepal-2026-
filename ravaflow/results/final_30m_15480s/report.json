@@ -37,14 +37,14 @@
       "fn": 7574,
       "tn": 93786,
       "jaccard": 0.0,
-      "precision": NaN,
+      "precision": null,
       "recall": 0.0,
       "f1": 0.0,
       "area_model_m2": 0.0,
       "area_obs_m2": 6816600.0,
       "area_ratio": 0.0,
       "area_diff_m2": -6816600.0,
-      "hausdorff_m": NaN
+      "hausdorff_m": null
     },
     "all": {
       "tp": 14226,

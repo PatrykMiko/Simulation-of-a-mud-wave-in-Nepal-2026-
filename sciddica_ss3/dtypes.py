@@ -43,7 +43,7 @@ def _cpp_available() -> bool:
     try:
         import sciddica_ss3_cpp
 
-        return getattr(sciddica_ss3_cpp, "ABI_VERSION", 0) >= 4
+        return getattr(sciddica_ss3_cpp, "ABI_VERSION", 0) >= 7
     except ImportError:
         return False
 
@@ -51,7 +51,7 @@ def _cpp_available() -> bool:
 def resolve_cpp_flag(value, env=None) -> bool:
     if value is not None:
         if value and not _cpp_available():
-            raise ImportError("C++ backend unavailable or outdated (requires ABI >=4); rebuild sciddica_ss3_cpp")
+            raise ImportError("C++ backend unavailable or outdated (requires ABI >=7); rebuild sciddica_ss3_cpp")
         return bool(value)
     if env is None:
         env = os.environ
@@ -59,7 +59,7 @@ def resolve_cpp_flag(value, env=None) -> bool:
     if raw is not None:
         requested = str(raw).strip().lower() in {"1", "true", "yes", "on"}
         if requested and not _cpp_available():
-            raise ImportError("SCIDDICA_USE_CPP requires an available C++ backend with ABI >=4")
+            raise ImportError("SCIDDICA_USE_CPP requires an available C++ backend with ABI >=7")
         return requested
     return False
 

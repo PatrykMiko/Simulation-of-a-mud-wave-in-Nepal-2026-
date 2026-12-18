@@ -22,7 +22,7 @@ def build_start_script(cfg: dict) -> str:
     """Zwraca tekst skryptu startowego (import rastrów, region, r.avaflow, region domyślny)."""
     if 'hentrmax' in cfg['params']:
         raise ValueError('r.avaflow 4.0G Rev.7 ignoruje hentrmax; użyj hentrmax1 i rhentrmax1')
-    lines = ["#!/bin/sh", "set -eu", "# Wygenerowano przez ravaflow_tools.runner - nie edytuj ręcznie", ""]
+    lines = ["#!/bin/sh", "set -eu", "# Wygenerowano przez ravaflow.runner - nie edytuj ręcznie", ""]
     for grass_name, file_path in cfg["inputs"].items():
         override = " -o" if cfg.get("allow_projection_override", False) else ""
         lines.append(f"r.in.gdal{override} --overwrite input={shlex.quote(str(file_path))} output={shlex.quote(grass_name)}")

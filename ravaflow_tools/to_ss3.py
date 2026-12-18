@@ -3,9 +3,8 @@
 The rasters are resampled onto the centres of hexagonal cells (no shear), and
 no-data cells become closed walls or explicit absorbing outlets.
 
-Usage:
-    python -m ravaflow_tools.to_ss3 data/nepal --out data/nepal_ss3 \
-        --water-level 300.0 --volume 200e6 --fill-value 0
+For the archived experiment, use sciddica_ss3.final.inputs() to apply the
+specified cell size, domain mask and outlet to data/nepal/derived/v2/copernicus.
 """
 from __future__ import annotations
 

@@ -67,6 +67,7 @@ class ModelParameters:
     pwr: float = 0.10
     rho_water: float = 1000.0
     alpha_scale: float = 0.07245151314959081
+    limit_transfers: bool = True
 
     def __post_init__(self) -> None:
         if not all(np.isfinite(value) and value > 0 for value in (self.pc, self.pt, self.rho)):
@@ -80,6 +81,9 @@ class ModelParameters:
 
         if not np.isfinite(self.rho_water) or self.rho_water <= 0:
             raise ValueError("rho_water must be finite and positive")
+
+        if not isinstance(self.limit_transfers, bool):
+            raise ValueError("limit_transfers must be boolean")
 
         if not np.isfinite(self.alpha_scale) or self.alpha_scale < 0:
             raise ValueError("alpha_scale must be finite and non-negative")

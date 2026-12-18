@@ -87,7 +87,8 @@ T step_full_impl(py::array_t<T> altitude, py::array_t<T> thickness,
                  double ptd_air, double ped_air, double shift_friction_air,
                  double adh_w, double pf_w, double pmt_w, double per_w,
                  double ptd_w, double ped_w, double shift_friction_w,
-                 double rho_water, double water_level, int has_water_level, int cpp_threads) {
+                 double rho_water, double water_level, int has_water_level, int cpp_threads,
+                 bool limit_transfers, sciddica::kernels::ActiveSet* active) {
     validate_array(altitude, 2, true);
     validate_array(thickness, 2, true);
     validate_array(soil_depth, 2, true);
@@ -134,12 +135,20 @@ T step_full_impl(py::array_t<T> altitude, py::array_t<T> thickness,
     {
         py::gil_scoped_release release;
         ThreadLimit thread_limit(cpp_threads);
-        ret = sciddica::kernels::step_full<T>(
-            p_alt, p_th, p_soil, p_kh, p_mx, p_my, p_bx, p_by, p_in,
-            pc, pt, rho, alpha_scale, pml, pwr,
-            adh_air, pf_air, pmt_air, per_air, ptd_air, ped_air,
-            shift_friction_air, adh_w, pf_w, pmt_w, per_w, ptd_w, ped_w,
-            shift_friction_w, rho_water, water_level, has_water_level, H, W);
+        using namespace sciddica::kernels;
+        auto advance = [&](T** v, const unsigned char* mask, std::size_t h,
+                           std::size_t w, const std::size_t* links) {
+            return step_full<T>(
+                v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], mask,
+                pc, pt, rho, alpha_scale, pml, pwr,
+                adh_air, pf_air, pmt_air, per_air, ptd_air, ped_air,
+                shift_friction_air, adh_w, pf_w, pmt_w, per_w, ptd_w, ped_w,
+                shift_friction_w, rho_water, water_level, has_water_level,
+                limit_transfers, h, w, links);
+        };
+        T* state[] = {p_alt, p_th, p_soil, p_kh, p_mx, p_my, p_bx, p_by};
+        ret = active ? advance_compact(state, p_in, H, W, *active, advance)
+                      : advance(state, p_in, H, W, nullptr);
     }
     return ret;
 }
@@ -158,7 +167,8 @@ T step_full_impl(py::array_t<T> altitude, py::array_t<T> thickness,
           py::arg("adh_w"), py::arg("pf_w"), py::arg("pmt_w"),              \
           py::arg("per_w"), py::arg("ptd_w"), py::arg("ped_w"),             \
           py::arg("shift_friction_w"), py::arg("rho_water"),                \
-          py::arg("water_level"), py::arg("has_water_level"), py::arg("cpp_threads") = 0,               \
+          py::arg("water_level"), py::arg("has_water_level"), py::arg("cpp_threads") = 0, \
+          py::arg("limit_transfers") = true, py::arg("active") = nullptr,                                \
           "Advance the cellular automaton one synchronous step (full grid).")
 
 // ---------------------------------------------------------------------------
@@ -560,7 +570,14 @@ py::tuple mobilize_soil_impl(py::array_t<T> altitude, py::array_t<T> thickness,
 PYBIND11_MODULE(sciddica_ss3_cpp, m) {
     m.doc() = "SCIDDICA-SS3 C++ kernels";
     m.attr("__version__") = "0.2.0";
-    m.attr("ABI_VERSION") = 4;
+    m.attr("ABI_VERSION") = 7;
+    using sciddica::kernels::ActiveSet;
+    py::class_<ActiveSet>(m, "ActiveSet")
+        .def(py::init<>())
+        .def("indices", [](ActiveSet& set) {
+            std::lock_guard<std::mutex> lock(set.guard);
+            return py::array_t<std::size_t>(set.cells.size(), set.cells.data());
+        });
 
     BIND_STEP_FULL(float);
     BIND_STEP_FULL(double);

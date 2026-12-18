@@ -2,3 +2,10 @@
 *.bin binary
 *.tif binary
 *.mp4 binary
+*.npz binary
+*.png binary
+*.gpkg binary
+*.zip binary
+
+# Preserve archived checksums on systems with automatic line ending conversion.
+**/results/** -text whitespace=cr-at-eol

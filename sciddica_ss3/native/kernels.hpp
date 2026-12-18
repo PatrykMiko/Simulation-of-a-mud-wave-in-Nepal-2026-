@@ -5,10 +5,13 @@
 #endif
 
 #include <cmath>
+#include <array>
+#include <stdexcept>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <limits>
+#include <mutex>
 #include <utility>
 #include <vector>
 #include <algorithm>
@@ -213,6 +216,10 @@ void momentum_elevation_correction(const T* thickness, const T* momentum_x,
             (magnitude > eps) && (th > eps) &&
             (std::hypot(px, py) > eps);
 
+        if (!moving) {
+            for (int d = 0; d < 6; ++d) out[d*n+i] = T(0);
+            continue;
+        }
         const double theta = std::atan2(py, px);
 
         double r = std::hypot(bx0, by0);
@@ -572,6 +579,83 @@ template <typename T> inline StepWorkspace<T>& get_ws() { thread_local StepWorks
 
 
 // ---------------------------------------------------------------------------
+// Active hexagons are stored in append-only order for a single run. Incoming
+// material cannot be exported until the next step, so expanding the frontier
+// by one ring before each step is sufficient. No change in spatial resolution.
+struct ActiveSet {
+    std::mutex guard;
+    std::size_t rows = 0, cols = 0;
+    std::vector<std::size_t> index, cells;
+    std::vector<unsigned char> expanded;
+    std::vector<std::array<std::size_t, 6>> neighbours;
+
+    template <typename T>
+    void extend(const T* depth, const unsigned char* mask, std::size_t h, std::size_t w) {
+        const auto size = h * w;
+        auto include = [&](std::size_t i) {
+            if (index[i] == size) {
+                index[i] = cells.size();
+                cells.push_back(i);
+                expanded.push_back(0);
+                std::array<std::size_t, 6> adjacent;
+                for (int d = 0; d < 6; ++d) {
+                    const auto row = i / w + NEIGHBOUR_DR[d];
+                    const auto col = i % w + NEIGHBOUR_DQ[d];
+                    adjacent[d] = row < h && col < w ? row * w + col : size;
+                }
+                neighbours.push_back(adjacent);
+            }
+        };
+        if (index.empty()) {
+            rows = h; cols = w;
+            index.assign(size + 1, size);
+            for (std::size_t i = 0; i < size; ++i)
+                if (depth[i] > 0) include(i);
+        } else if (rows != h || cols != w) {
+            throw std::invalid_argument("Active set belongs to a different grid");
+        }
+        const auto before = cells.size();
+        for (std::size_t i = 0; i < before; ++i) {
+            if (expanded[i] || depth[cells[i]] <= 0) continue;
+            for (int d = 0; d < 6; ++d)
+                if (mask[d * size + cells[i]] && neighbours[i][d] < size)
+                    include(neighbours[i][d]);
+            expanded[i] = 1;
+        }
+    }
+};
+
+template <typename T, typename Advance>
+T advance_compact(T** state, const unsigned char* mask, std::size_t H,
+                  std::size_t W, ActiveSet& active, Advance advance) {
+    std::lock_guard<std::mutex> lock(active.guard);
+    active.extend(state[1], mask, H, W);
+    const auto& cells = active.cells;
+    const auto size = H * W;
+    const auto n = cells.size();
+    if (!n) return T(0);
+    std::vector<std::size_t> links(6*n);
+    std::vector<unsigned char> packed_mask(6*n);
+    std::vector<T> buffer(8*n);
+    T* packed[8];
+    for (int k = 0; k < 8; ++k) {
+        packed[k] = buffer.data() + k*n;
+        for (std::size_t i = 0; i < n; ++i)
+            packed[k][i] = state[k][cells[i]];
+    }
+    for (int d = 0; d < 6; ++d)
+        for (std::size_t i = 0; i < n; ++i) {
+            const auto j = active.index[active.neighbours[i][d]];
+            links[d*n+i] = std::min(n, j);
+            packed_mask[d*n+i] = j < n && mask[d*size+cells[i]];
+        }
+    const auto lost = advance(packed, packed_mask.data(), 1, n, links.data());
+    for (int k = 0; k < 8; ++k)
+        for (std::size_t i = 0; i < n; ++i)
+            state[k][cells[i]] = packed[k][i];
+    return lost;
+}
+
 // step_full: one complete synchronous cellular-automaton step.
 // Implements SciddicaSS3._step_full equations; windowing stays in Python.
 // Returns the mass-lost increment [m^3]; Python updates time/steps/mass_lost.
@@ -589,7 +673,8 @@ T step_full(T* altitude, T* thickness, T* soil_depth, T* kinetic_head,
             double adh_w, double pf_w, double pmt_w, double per_w,
             double ptd_w, double ped_w, double shift_friction_w,
             double rho_water, double water_level, int has_water_level,
-            std::size_t H, std::size_t W) {
+            bool limit_transfers, std::size_t H, std::size_t W,
+            const std::size_t* links = nullptr) {
     auto& ws = get_ws<T>();
     ws.resize_if_needed(H,W);
     const std::size_t n = H * W;
@@ -619,13 +704,27 @@ T step_full(T* altitude, T* thickness, T* soil_depth, T* kinetic_head,
                       ptd.data(), ped.data(), friction.data());
     };
 
+    // Compact calibration windows use the original hex adjacency, with n
+    // denoting a cell outside the packed set. Keep the dense path unchanged.
+    auto gather = [&](const auto* src, auto* dst, int d, auto fill) {
+        if (!links) {
+            shifted(src, dst, H, W, NEIGHBOUR_DQ[d], NEIGHBOUR_DR[d], fill);
+            return;
+        }
+        for (std::size_t i = 0; i < n; ++i) {
+            const auto j = links[d * n + i];
+            dst[i] = j < n ? src[j] : fill;
+        }
+    };
+    auto stack = [&](const T* src, T* dst, T fill) {
+        for (int d = 0; d < 6; ++d) gather(src, dst + d*n, d, fill);
+    };
+
     // neighbour_stack of a uchar mask into ws.planes_u8 (6,n)
     auto neighbour_bool_planes = [&](const unsigned char* mask, unsigned char* planes_out) {
         for (int d = 0; d < 6; ++d) {
             std::fill(ws.plane_u8.begin(), ws.plane_u8.end(), (unsigned char)0);
-            shifted<unsigned char>(mask, ws.plane_u8.data(), H, W,
-                                       NEIGHBOUR_DQ[d], NEIGHBOUR_DR[d],
-                                       (unsigned char)0);
+            gather(mask, ws.plane_u8.data(), d, (unsigned char)0);
             const std::size_t base = (std::size_t)d * n;
             for (std::size_t i = 0; i < n; ++i)
                 planes_out[base + i] = ws.plane_u8[i];
@@ -704,9 +803,9 @@ T step_full(T* altitude, T* thickness, T* soil_depth, T* kinetic_head,
 
     // a_nb = neighbour_stack(a, inf); th_nb = neighbour_stack(th, 0)
     auto& a_nb = ws.a_nb; auto& th_nb = ws.th_nb;
-    neighbour_stack<T>(altitude, a_nb.data(), H, W,
+    stack(altitude, a_nb.data(),
                        (T)std::numeric_limits<T>::infinity());
-    neighbour_stack<T>(thickness, th_nb.data(), H, W, T(0));
+    stack(thickness, th_nb.data(), T(0));
 
     // bed_surface = a + th ; neighbour_bed_surface = a_nb + th_nb
     auto& bed_surface = ws.bed_surface; auto& neighbour_bed_surface = ws.neighbour_bed_surface;
@@ -733,7 +832,14 @@ T step_full(T* altitude, T* thickness, T* soil_depth, T* kinetic_head,
         std::copy(requested.begin(), requested.end(), ph.requested.begin());
         const unsigned char* act_mask = act_all.data();
 
-        // shift_fraction
+        // No requested volume means no kinematic result is used.
+        if (links) {
+            for (std::size_t i = 0; i < n; ++i) {
+                bool moving = false;
+                for (int d = 0; d < 6; ++d) moving |= requested[d*n+i] > 0;
+                act_all[i] = moving;
+            }
+        }
         shift_kernel(kinetic_head_src, source_surface, neighbour_surface,
                         barycentre_x_src, barycentre_y_src, friction.data(),
                         sub.data(), act_mask, spacing, pt, g, g_sub, pwr,
@@ -761,6 +867,50 @@ T step_full(T* altitude, T* thickness, T* soil_depth, T* kinetic_head,
                 T v = requested[base] - ph.external[base];
                 ph.internal[base] = v < T(0) ? T(0) : v;
             }
+
+        if (!limit_transfers) return;
+
+        // A synchronous update can drain a donor and fill its neighbour
+        // from several directions in the same step. Freeze both totals
+        // before rescaling any edge. Scratch space is free until the
+        // subsequent barycentre calculation.
+        auto& outgoing = ws.sum_x_buf;
+        auto& incoming = ws.sum_y_buf;
+        std::fill(outgoing.begin(), outgoing.end(), T(0));
+        std::fill(incoming.begin(), incoming.end(), T(0));
+        for (int d = 0; d < 6; ++d) {
+            const auto offset = NEIGHBOUR_DR[d] * std::ptrdiff_t(W) + NEIGHBOUR_DQ[d];
+            for (std::size_t i = 0; i < n; ++i) {
+                const auto k = d * n + i;
+                // The domain mask and infinite padding exclude off-grid transfers.
+                if (!(ph.external[k] > 0)) continue;
+                const auto j = links ? links[k] : i + offset;
+                if (j >= n) continue;
+                outgoing[i] += ph.external[k];
+                incoming[j] += ph.received[k];
+            }
+        }
+        for (int d = 0; d < 6; ++d) {
+            const auto offset = NEIGHBOUR_DR[d] * std::ptrdiff_t(W) + NEIGHBOUR_DQ[d];
+            for (std::size_t i = 0; i < n; ++i) {
+                const auto k = d * n + i;
+                if (!(ph.external[k] > 0)) continue;
+                const auto j = links ? links[k] : i + offset;
+                if (j >= n) continue;
+                T drop = source_surface[i] - neighbour_surface[k];
+                if (&ph == &ws.ph1) drop -= ws.correction[k];
+                const T jump = outgoing[i] + incoming[j];
+                if (jump <= drop) continue;
+                // Scale the whole request. The rejected share remains at
+                // the donor and is available to the residual pass.
+                const T ratio = std::max(T(0), drop) / jump;
+                ph.requested[k] *= ratio;
+                ph.external[k] *= ratio;
+                ph.received[k] *= ratio;
+                ph.internal[k] *= ratio;
+                if (ph.external[k] <= eps) ph.kinetic_head[k] = T(0);
+            }
+        }
     };
 
     // =======================================================================
@@ -955,8 +1105,7 @@ T step_full(T* altitude, T* thickness, T* soil_depth, T* kinetic_head,
     auto& phase1_inflow = ws.phase1_inflow; auto& plane_buf = ws.plane_buf; std::fill(phase1_inflow.begin(), phase1_inflow.end(), T(0)); std::fill(plane_buf.begin(), plane_buf.end(), T(0));
     for (int d = 0; d < 6; ++d) {
         const T* src = phase1.received.data() + idx3(d, 0, 0, 1, n);
-        shifted(src, plane_buf.data(), H, W, -NEIGHBOUR_DQ[d],
-                   -NEIGHBOUR_DR[d], T(0));
+        gather(src, plane_buf.data(), (d + 3) % 6, T(0));
         for (std::size_t i = 0; i < n; ++i)
             phase1_inflow[i] = phase1_inflow[i] + plane_buf[i];
     }
@@ -965,8 +1114,8 @@ T step_full(T* altitude, T* thickness, T* soil_depth, T* kinetic_head,
     auto& surface_after1 = ws.surface_after1; auto& neighbour_surface_after1 = ws.neighbour_surface_after1;
     for (std::size_t i = 0; i < n; ++i)
         surface_after1[i] = altitude[i] + th_after1[i] + phase1_inflow[i];
-    neighbour_stack<T>(surface_after1.data(), neighbour_surface_after1.data(),
-                       H, W, (T)std::numeric_limits<T>::infinity());
+    stack(surface_after1.data(), neighbour_surface_after1.data(),
+                       (T)std::numeric_limits<T>::infinity());
 
     // allowed2
     auto& allowed2 = ws.allowed2;
@@ -1080,12 +1229,14 @@ T step_full(T* altitude, T* thickness, T* soil_depth, T* kinetic_head,
         // Gather directly from the source cell, retaining direction order.
         for (std::size_t r = 0; r < H; ++r) {
             const auto sr = static_cast<long long>(r) + ndr;
-            if (sr < 0 || sr >= static_cast<long long>(H)) continue;
+            if (!links && (sr < 0 || sr >= static_cast<long long>(H))) continue;
             for (std::size_t q = 0; q < W; ++q) {
                 const auto sq = static_cast<long long>(q) + ndq;
-                if (sq < 0 || sq >= static_cast<long long>(W)) continue;
+                if (!links && (sq < 0 || sq >= static_cast<long long>(W))) continue;
                 const auto i = r * W + q;
-                const auto j = static_cast<std::size_t>(sr) * W + static_cast<std::size_t>(sq);
+                const auto j = links ? links[((d + 3) % 6) * n + i]
+                                     : static_cast<std::size_t>(sr) * W + static_cast<std::size_t>(sq);
+                if (j >= n) continue;
                 const T mass = r1[j] + r2[j];
                 const T head_mass = r1_kh1_buf[j] + r2_kh2_buf[j];
                 incoming_mass[i] += mass;

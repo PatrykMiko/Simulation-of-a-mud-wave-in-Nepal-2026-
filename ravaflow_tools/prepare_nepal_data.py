@@ -11,7 +11,7 @@ Skrypt robi automatycznie to, co wcześniej robiono ręcznie w QGIS:
      entrainment_height - osobno dla każdego DEM-u, w data/nepal/derived/<wersja>/<dem>/.
 
 Uruchomienie (z głównego folderu repo):
-    python -m ravaflow_tools.prepare_nepal_data --version v1 --volume 140e6
+    python -m ravaflow_tools.prepare_nepal_data --version preview --volume 140e6 --base-m 44 --reuse-dem --source-gpkg data/nepal/source/source_v1.gpkg
 
 Wymaga: numpy, rasterio, geopandas (shapely).
 """
@@ -21,6 +21,7 @@ import argparse
 import datetime as dt
 import hashlib
 import json
+import os
 import shutil
 from pathlib import Path
 
@@ -31,11 +32,11 @@ ROOT = Path(__file__).resolve().parents[1]
 NEPAL = ROOT / "data" / "nepal"
 
 # Surowe pliki (te z prefiksem output_, sprzed jakiejkolwiek obróbki w QGIS)
-DOWNLOADS = Path(r"C:\Users\huber\Downloads\cale_dane_nepal")
+RAW_DIR = Path(os.environ.get("NEPAL_RAW_DIR", ROOT / "data" / "raw")).expanduser()
 RAW = {
-    "copernicus": DOWNLOADS / "rasters_COP30" / "output_hh.tif",
-    "alos": DOWNLOADS / "rasters_AW3D30" / "output_AW3D30.tif",
-    "srtm": DOWNLOADS / "rasters_SRTMGL1" / "output_SRTMGL1.tif",
+    "copernicus": RAW_DIR / "rasters_COP30" / "output_hh.tif",
+    "alos": RAW_DIR / "rasters_AW3D30" / "output_AW3D30.tif",
+    "srtm": RAW_DIR / "rasters_SRTMGL1" / "output_SRTMGL1.tif",
 }
 DEMS = ("copernicus", "alos", "srtm")  # Copernicus pierwszy: baza dla zboczy i łatania dziur
 
@@ -284,6 +285,9 @@ def main() -> None:
         raise SystemExit(f"{out_root} już istnieje - nie nadpisuję. Użyj nowej --version.")
     source_gpkg = args.source_gpkg or (NEPAL / "source" / f"source_{args.version}.gpkg")
 
+    source_path = source_gpkg.resolve()
+    source_label = source_path.relative_to(ROOT).as_posix() if source_path.is_relative_to(ROOT) else source_path.name
+
     # ---------- wektory
     print("[1] Warstwy wektorowe")
     extent_gdf = read_layer(VECTORS, LAYER_EXTENT, polygon=True)
@@ -438,14 +442,14 @@ def main() -> None:
         write_tif(d / "reference_extent.tif", reference_extent, transform)
         write_tif(d / "entrainment_height.tif", entrainment, transform)
         manifest = {
-            "version": args.version, "dem": name, "raw_file": str(RAW[name]),
+            "version": args.version, "dem": name, "raw_file": RAW[name].relative_to(RAW_DIR).as_posix(),
             "created": dt.datetime.now().isoformat(timespec="seconds"),
             "target_volume_m3": args.volume, "actual_volume_m3": vol,
             "release_mode": args.release,
             "base_m": args.base_m if args.release == "hybrid" else None,
             "base_volume_m3": v_base, "pool_volume_m3": v_pool, "dry_source_cells": n_dry,
             "z_level_m": z_level, "h_max_m": h_max, "source_cells": int(smask.sum()),
-            "source_polygon_sha256": polygon_hash, "source_file": str(source_gpkg),
+            "source_polygon_sha256": polygon_hash, "source_file": source_label,
             "cell_m": CELL, "epsg": EPSG, "domain": domain_note,
         }
         (d / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False),

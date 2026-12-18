@@ -1,16 +1,16 @@
 {
   "model_parameters": {
-    "pc": 45.0,
-    "pt": 2.0,
+    "pc": 18.612097182041992,
+    "pt": 0.75,
     "rho": 2000.0,
     "air": {
       "adh": 0.0178475243800661,
-      "pf": 0.1776125341200473,
+      "pf": 0.07,
       "pmt": 1.2799931788014107,
-      "per": 0.18443789704173827,
-      "ptd": 0.2134446470962193,
-      "ped": 0.3028335713167193,
-      "shift_friction": 0.09
+      "per": 0.028,
+      "ptd": 0.003,
+      "ped": 0.52,
+      "shift_friction": 0.003
     },
     "water": {
       "adh": 0.02,
@@ -24,10 +24,11 @@
     "pml": 0.25,
     "pwr": 0.1,
     "rho_water": 1000.0,
-    "alpha_scale": 0.11
+    "alpha_scale": 0.41,
+    "limit_transfers": true
   },
-  "release_scale": 1.0620676931207154,
-  "simulated_time_s": 15478.0,
+  "release_scale": 1.0749638780202035,
+  "simulated_time_s": 15477.75,
   "objective": {
     "version": "ss3-gyirong-arrival3-speed2",
     "crs": "EPSG:32645",
@@ -59,8 +60,6 @@
     "excluded": "67 m/s concerns the avalanche impact, outside our simulated stage. Unlocated bend speed, run-up and whole-cascade travel time are not calibration targets. The separate 36.2 m/s gorge estimate is context, not a second independent observation."
   },
   "input_sha256": {
-    "sciddica_ss3/inputs/ss3_arrays.npz": "e9d379c858e1a34bccfd811a87ebc0a32df0cdaf9ae592fccf9e7b547e8eb391",
-    "sciddica_ss3/inputs/ss3_meta.json": "9fe8b652225b90c585b5e0eff0d6b672826b1c74e7295625fb4a837a226841f8",
     "data/nepal/derived/v2/copernicus/elevation.tif": "91572b6ea558d3d85f319b1c074cae476ea72a086bc56dc9d17bc26498ec84a1",
     "data/nepal/derived/v2/copernicus/entrainment_height.tif": "8c73ce90ede9316140e164bd21845442cfacd1811b1db1b14529335ca2c1b2aa",
     "data/nepal/derived/v2/copernicus/reference_extent.tif": "d813cb1526f8239b264e6037a34c5ef72bbf67594d468b305cdc33c3d78c2a44",

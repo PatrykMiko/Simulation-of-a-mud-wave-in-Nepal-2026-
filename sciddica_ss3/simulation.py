@@ -171,6 +171,7 @@ def run_model(
     use_cpp: bool | None = None,
     *,
     cpp_threads: int | None = None,
+    compact: bool = False,
     stop_event: threading.Event | None = None,
     observe: Callable[[SciddicaSS3], None] | None = None,
 ) -> SciddicaSS3:
@@ -192,7 +193,7 @@ def run_model(
         soil_depth=np.asarray(scene.soil_depth, dtype=dtype),
         params=params, water_level=scene.water_level,
         use_float32=use_float32, use_numba=use_numba, use_cpp=use_cpp,
-        cpp_threads=cpp_threads, domain=scene.domain, outlet=scene.outlet,
+        compact=compact, cpp_threads=cpp_threads, domain=scene.domain, outlet=scene.outlet,
     )
     if release_scale is not None:
         model.scale_release(factor=release_scale, keep_surface=keep_surface)
@@ -207,6 +208,7 @@ def run_model(
     history = []
     reason = "steps" if steps is not None and steps <= cap else "max_steps"
     initial_mass = model.total_volume()
+    initial_bed = model.soil_depth.sum(dtype=np.float64)
     if observe is not None:
         observe(model)
 
@@ -215,7 +217,12 @@ def run_model(
             reason = "interrupted"
             break
         model.step()
-        np.maximum(model.max_thickness, model.thickness, out=model.max_thickness)
+        if model.active_indices is None:
+            np.maximum(model.max_thickness, model.thickness, out=model.max_thickness)
+        else:
+            ids = model.active_indices
+            peak = model.max_thickness.ravel()
+            peak[ids] = np.maximum(peak[ids], model.thickness.ravel()[ids])
         if observe is not None:
             observe(model)
         if step % check_every != 0 and step != limit:
@@ -239,8 +246,8 @@ def run_model(
                       iou=score_footprint(scene, mask))
         history.append(record)
         if log_every and (step % log_every == 0 or step == limit):
-            logger.info("step=%d iou=%.6f thickness_change=%.3e mean_head=%.3e escaped_m3=%.3f",
-                        step, record["iou"], thickness_change, mean_head, model.escaped_volume)
+            logger.info("step=%d time_s=%.2f native_iou=%.6f thickness_change=%.3e mean_head=%.3e escaped_m3=%.3f",
+                        step, model.time, record["iou"], thickness_change, mean_head, model.escaped_volume)
         # Only full check intervals count toward consecutive stable observations.
         stable = (stable_tolerance is not None and step % check_every == 0
                   and max(mass_change, thickness_change, extent_change, energy_change, escaped_change) < stable_tolerance
@@ -253,7 +260,13 @@ def run_model(
         np.copyto(previous_thickness, model.thickness)
         previous_mask = mask
 
+    eroded = float((initial_bed - model.soil_depth.sum(dtype=np.float64)) * params.cell_area)
+    remaining = model.total_volume()
+    residual = remaining + model.escaped_volume + model.mass_lost - initial_mass - eroded
     model.run_diagnostics = dict(
+        volume_balance=dict(initial_m3=initial_mass, eroded_m3=eroded, remaining_m3=remaining,
+                            escaped_m3=model.escaped_volume, water_loss_m3=model.mass_lost,
+                            residual_m3=residual),
         steps_completed=model.steps_completed, simulated_time_s=float(model.time),
         termination_reason=reason, converged=reason == "converged",
         escaped_volume_m3=model.escaped_volume, water_loss_volume_m3=model.mass_lost,

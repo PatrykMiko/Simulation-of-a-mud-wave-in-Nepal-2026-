@@ -2,7 +2,7 @@
 Kontrola wyników prepare_nepal_data.py (zgodność z kontraktem danych i spójność DEM-ów).
 
 Uruchomienie (z głównego folderu repo), te same --version i --volume co przy budowaniu:
-    python -m ravaflow_tools.verify_derived --version v1 --volume 140e6
+    python -m ravaflow_tools.verify_derived --version v2 --volume 140e6
 """
 from __future__ import annotations
 

@@ -82,4 +82,3 @@ def jaccard_fitness(
         return 1.0
 
     return float(np.logical_and(real, simulated).sum() / union)
-

@@ -131,6 +131,28 @@ def square_frame_iou(scene, comparison, frame_indices):
     return counts["tp"] / union
 
 
+def square_iou_series(comparison, indices, offsets):
+    """Cumulative IoU on the common grid, counting each square pixel once."""
+    _, _, valid, index, obs, evaluation = comparison
+    known = valid & evaluation
+    # Pre-count known mapped and unmapped square pixels per hexagon.
+    # A mapped pixel outside the valid model domain remains a false negative.
+    size = max(int(index.max()), int(indices.max(initial=0))) + 1
+    mapped = np.bincount(index[known & obs], minlength=size)
+    dry = np.bincount(index[known & ~obs], minlength=size)
+    union = np.count_nonzero(evaluation & obs)
+    overlap = 0
+    scores = []
+    for start, stop in zip(offsets[:-1], offsets[1:], strict=True):
+        ids = indices[start:stop]
+        # MovieFrames stores each wet hexagon once per output time.
+        overlap += mapped[ids].sum()
+        union += dry[ids].sum()
+        mapped[ids] = dry[ids] = 0
+        scores.append(overlap / union if union else np.nan)
+    return np.asarray(scores)
+
+
 def render_results(out, diagnostics, scene, geo, source, spec):
     """Render a finished run from its saved arrays into its own output directory."""
     from matplotlib import animation, colors, patches, ticker
@@ -140,7 +162,8 @@ def render_results(out, diagnostics, scene, geo, source, spec):
     from rasterio.transform import from_origin
 
     archive = out / "frames.npz"
-    meta, extent, valid, index, obs, evaluation = square_comparison_grid(scene, geo, source)
+    comparison = square_comparison_grid(scene, geo, source)
+    meta, extent, valid, index, obs, evaluation = comparison
     z, zm = M.read_raster(source / "elevation.tif")
     if not M.same_grid(meta, zm):
         raise ValueError("Incompatible elevation grid")
@@ -153,11 +176,12 @@ def render_results(out, diagnostics, scene, geo, source, spec):
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         stage = Path(tmp) / "outputs"
         stage.mkdir()
-        def plot_map(title):
+        def plot_map(title, stride=1, image_extent=extent):
             fig = Figure(figsize=(7, 6), layout="constrained")
             FigureCanvasAgg(fig)
             ax = fig.subplots()
-            ax.imshow(bg, extent=extent, cmap="Greys", alpha=.55, interpolation="nearest")
+            ax.imshow(bg[::stride, ::stride], extent=image_extent, cmap="Greys",
+                      alpha=.55, interpolation="nearest")
             ax.plot(point["x"], point["y"], marker="o", markersize=5,
                     markerfacecolor="none", markeredgecolor="black")
             ax.annotate("Gyirong", (point["x"], point["y"]), xytext=(5, 3),
@@ -191,6 +215,14 @@ def render_results(out, diagnostics, scene, geo, source, spec):
             # Known reference cells without a simulated wet cell count as dry.
             sim = sampled_map >= FOOTPRINT_THRESHOLD
             metrics = M.score(sim, obs, evaluation, cs)
+            ref, rm = M.read_raster(source / "reference_extent.tif")
+            _, known = M.reference_masks(ref, rm)
+            sensitivity = dict(
+                saved_frames_with_source=M.score(sim, obs, known, cs)["jaccard"],
+                saved_frames_without_source=metrics["jaccard"],
+                all_steps_without_source=M.score(peak_map >= FOOTPRINT_THRESHOLD,
+                                                 obs, evaluation, cs)["jaccard"],
+            )
             native = M.confusion(peak >= FOOTPRINT_THRESHOLD, scene.reference, scene.evaluation_mask)
             spatial = {k: v if np.isfinite(v) else None for k, v in metrics.items()}
             for key in ("tp", "fp", "fn"):
@@ -235,7 +267,20 @@ def render_results(out, diagnostics, scene, geo, source, spec):
             np.savetxt(stage / "iou.csv", np.column_stack([times, saved["frame_iou"]]),
                        delimiter=",", header="time_s,native_iou", comments="")
 
-            fig, ax = plot_map("SCIDDICA-SS3")
+            common = square_iou_series(comparison, ids, offsets)
+            if not np.isclose(common[-1], spatial["jaccard"]):
+                raise ValueError("Common-grid time series disagrees with final footprint")
+            np.savetxt(stage / "iou_common.csv", np.column_stack([times, common]),
+                       delimiter=",", header="time_s,square_iou", comments="")
+            fig = Figure(figsize=(6, 3.5), layout="constrained")
+            ax = fig.subplots()
+            ax.plot(times / 3600, common, color="#245d82")
+            ax.scatter(times[-1] / 3600, common[-1], color="#245d82")
+            ax.set(xlabel="Time after release (h)", ylabel="Cumulative IoU on the 30 m grid",
+                   ylim=(0, 1))
+            fig.savefig(stage / "iou_common.png", dpi=160)
+            fig.clear()
+
             stride = max(1, int(np.ceil(max(z.shape)/800)))
             display = index[::stride, ::stride]
             domain = valid[::stride, ::stride]
@@ -243,11 +288,14 @@ def render_results(out, diagnostics, scene, geo, source, spec):
             movie_extent = (x + (1-stride)*cs/2, x + ((display.shape[1]-.5)*stride+.5)*cs,
                             extent[3]-((display.shape[0]-.5)*stride+.5)*cs,
                             extent[3]-(1-stride)*cs/2)
+            fig, ax = plot_map("SCIDDICA-SS3", stride, movie_extent)
             ax.set_autoscale_on(False)
             field = np.zeros(peak.size, dtype=np.float32)
             layer = ax.imshow(np.ma.masked_all(display.shape), extent=movie_extent, norm=norm,
                               cmap="viridis", interpolation="nearest")
             fig.colorbar(layer, ax=ax, label="Current flow depth (m)")
+            fig.canvas.draw()
+            fig.set_layout_engine("none")
             if animation.writers.is_available("ffmpeg"):
                 writer = animation.FFMpegWriter(fps=5, codec="libx264",
                                                  extra_args=["-pix_fmt", "yuv420p", "-threads", "1"])
@@ -261,11 +309,11 @@ def render_results(out, diagnostics, scene, geo, source, spec):
                     field[ids[span]] = depths[span]
                     image = field[display]
                     layer.set_data(np.ma.masked_where(~domain | (image < FOOTPRINT_THRESHOLD), image))
-                    ax.set_title(f"SCIDDICA-SS3   |   {int(t):,} s after release")
+                    ax.set_title(f"SCIDDICA-SS3   |   {t:,.8g} s after release")
                     writer.grab_frame()
                     field[ids[span]] = 0
             fig.clear()
-        report = dict(**diagnostics, native_confusion=native,
+        report = dict(**diagnostics, native_confusion=native, square_30m_iou_sensitivity=sensitivity,
                       comparison_square_30m_outside_source=spatial, movie=movie,
                       frame_interval_s=120, frame_count=len(times), crs=spec["crs"],
                       note="Native IoU includes source and all steps. Square-grid comparison uses "
